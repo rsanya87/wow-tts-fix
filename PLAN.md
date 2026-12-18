@@ -237,6 +237,64 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
    és `--proton` kézi megadással működik a check, „nem tesztelt” jelöléssel.
 - Sima Wine (Lutris wine-runner, Bottles Wine, `~/.wine`): NEM LEHETSÉGES, mert nincs `protontts`.
 
+## 0.4: Steam-támogatás (első lépés)
+
+Cél: a Steam-en nem-Steam játékként felvett Battle.net/WoW támogatása (`check`, `apply`,
+`undo`), utána Lutris és Heroic. A Steam-út éles tesztje a karbantartó gépén lesz.
+
+### Mit mond a forrás a Proton Voice Files-ról Steam alatt (2026-12-18)
+- A protontts a hangmodellt kizárólag a `PROTON_VOICE_FILES` környezeti változó mappájából
+  tölti be (`$PROTON_VOICE_FILES/<modell>`); ha a változó nincs beállítva, a naplóba
+  „Proton voice files not found.” kerül, és nincs hang (ValveSoftware/wine,
+  `experimental_11.0`, `dlls/protontts/unixlib.c`, `tts_voice_load`).
+- A Valve `proton` szkriptje (`experimental_11.0`, `proton_11.0`, `proton_10.0`) a
+  `PROTON_VOICE_FILES`-t nem állítja be, és a `toolmanifest_x86_64.vdf` sem hivatkozik a
+  3086180-ra (csak a futtatókörnyezetre: `require_tool_appid 4183110`). Steam alatt tehát a
+  zárt forrású Steam-kliensnek kell átadnia; ez forrásból nem ellenőrizhető.
+- Első használatkor a protontts egy `tts-used` jelzőfájlt hoz létre a
+  `$STEAM_COMPAT_TRANSCODED_MEDIA_PATH` mappában. Valószínűleg ebből tudja a Steam, hogy a
+  játéknak hangfájl kell; ez következtetés, nincs dokumentálva.
+- Valve: a Proton 10.0-1 kiadási jegyzete szerint a Proton Voice Files-t kézzel kell
+  telepíteni (`steam://install/3086180`). A ValveSoftware/Proton #9735-ben a Valve
+  munkatársa is ezt tanácsolta: a Steam-könyvtárban keressük meg a „Proton Voice Files”-t,
+  és telepítsük.
+- Ugyanott (#9735; nem-Steam parancsikon; Proton Experimental, 10 és 11): a hangfájlok
+  telepítve voltak, a `PROTON_VOICE_FILES` mégsem volt beállítva. Egy indítási opció
+  segített: `PROTON_VOICE_FILES="<a Proton Voice Files mappája>" %command%`. Ez egyetlen
+  felhasználói jelentés, a Valve nem erősítette meg.
+- A 3086180 telepítési mappájáról nincs nyilvános metaadat; a karbantartó gépén nincs
+  telepítve. A mappát az éles teszten az `appmanifest_3086180.acf` `installdir` mezőjéből
+  olvassuk ki.
+- Következtetés: nem-Steam Battle.netnél valószínűleg kell az indítási opció. Ezt az
+  éles teszt dönti el.
+
+### Éles teszt a karbantartó gépén (a lépéseket ő végzi; tőlünk csak olvasó parancsok)
+1. A Steam-könyvtárból a Proton Voice Files (3086180) telepítése; az
+   `appmanifest_3086180.acf`-ból a mappa és benne az `.onnx` megkeresése.
+2. A Battle.net felvétele nem-Steam játékként, Proton Experimentallal (kényszerített
+   kompatibilitási eszközként). Új prefix jön létre: `compatdata/<parancsikon-appid>/pfx`.
+3. A Battle.net telepítése, a meglévő WoW-mappa megkeresése a Battle.netben
+   („Locate the game”); a WoW egyszeri elindítása, majd bezárása.
+4. Futó WoW mellett csak olvasva megnézzük, hogy a `Wow.exe` környezetében
+   (`/proc/<pid>/environ`) van-e `PROTON_VOICE_FILES`. Ha nincs, a Steamben beállítjuk az
+   indítási opciót (`PROTON_VOICE_FILES="…" %command%`), és megismételjük.
+5. `check` → `apply` → játékbeli próba (`_retail_` és `_forever_`) → `undo` → `check`.
+
+### Teendők a programban
+- Felderítés: a nem-Steam parancsikonok (`userdata/<id>/config/shortcuts.vdf`, bináris
+  VDF) → appid → `compatdata/<appid>`; a kompatibilitási eszköz a `config.vdf`
+  `CompatToolMapping`-jéből; natív és Flatpak Steam. A formátumokat dokumentációból vagy
+  forrásból derítjük ki, nem találgatjuk.
+- Hangfájlok: az `appmanifest_3086180.acf` minden Steam-könyvtárban; ha a játék
+  környezetéből hiányzik a `PROTON_VOICE_FILES`, a check pontosan kiírja a bemásolandó
+  indítási opciót. A Steam konfigurációját (`localconfig.vdf`) nem írjuk: futó Steam
+  mellett felülírná, és nincs rá dokumentált út.
+- `apply`: a `proton run` a Steam-prefix `STEAM_COMPAT_DATA_PATH`-jával és a megtalált
+  `PROTON_VOICE_FILES`-szal fut; a folyamatellenőrzés a Steam saját folyamatait nem állítja
+  le, és nem is vár rájuk.
+- A README-kben a Steam ezután „tesztelt” lesz, a Lutris és a Heroic továbbra is „még nem
+  támogatott”.
+
 ## Tesztelési stratégia
 - pytest, kizárólag `tmp_path`-ben felépített fixture-prefixekkel (umu-, Steam- és
   sima Wine-elrendezés, minimál `system.reg`, `Config.wtf`, hamis Proton-fa
@@ -290,5 +348,6 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   üzenetek (0.3.0); 124 pytest-teszt
 - [x] LICENSE: MIT (a karbantartó döntése); a `wow-tts-fix.py` fejlécében is, mert a
   kiadásban egyedül terjed
-- [ ] A repó nyilvánossá tétele és a v0.3.0 piszkozat kiadás (külön engedéllyel)
-- [ ] 0.4: Steam / Lutris / Heroic (apply is)
+- [x] A repó nyilvános; a v0.3.0 piszkozat kiadás elkészült a `wow-tts-fix.py`-jal (a
+  publikálás a karbantartó dolga)
+- [ ] 0.4: első lépésként Steam (lásd fent, éles teszttel), utána Lutris és Heroic

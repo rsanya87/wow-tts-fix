@@ -1,0 +1,59 @@
+# Tests and the fixture check on the supported bases. No real prefix exists in the
+# containers, and the test suite refuses any network access (tests/conftest.py):
+# every SapiFix download is mocked. ci/run-containers.sh runs the same matrix locally.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: python 3.8
+            image: docker.io/library/python:3.8-slim
+            setup: apt-get update -qq && apt-get install -y -qq git && pip install --no-cache-dir 'pytest<9'
+          - name: ubuntu 22.04
+            image: docker.io/library/ubuntu:22.04
+            setup: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 python3-pytest
+          - name: debian 12
+            image: docker.io/library/debian:12
+            setup: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 python3-pytest
+          - name: fedora
+            image: registry.fedoraproject.org/fedora:latest
+            setup: dnf install -y -q git python3 python3-pytest
+          - name: opensuse tumbleweed
+            image: registry.opensuse.org/opensuse/tumbleweed:latest
+            setup: zypper --non-interactive install git python3 python3-pytest
+          - name: arch
+            image: docker.io/library/archlinux:latest
+            setup: pacman -Syu --noconfirm --needed git python python-pytest
+    container:
+      image: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: sh -e {0}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Install git, Python and pytest
+        run: ${{ matrix.setup }}
+      - uses: actions/checkout@v7
+      - name: Python version
+        run: python3 --version
+      - name: pytest
+        run: python3 -m pytest -q -p no:cacheprovider tests
+      - name: check on a fixture prefix
+        run: python3 ci/check_on_fixture.py

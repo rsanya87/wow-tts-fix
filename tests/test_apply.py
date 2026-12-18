@@ -532,7 +532,7 @@ def test_undo_named_session_and_unknown_session(world):
 def fake_proton(world, body):
     p = world.base / "fakeproton"
     world.write(p / "proton", "#!/bin/sh\n" + body)
-    world.write(p / "files/bin/wineserver", '#!/bin/sh\necho "wineserver $* WINEPREFIX=$WINEPREFIX"\n')
+    world.write(p / "files/bin/wineserver", '#!/bin/sh\nprintf "%s\\n" "wineserver $* WINEPREFIX=$WINEPREFIX"\n')
     world.write(p / "files/lib/wine/x86_64-unix/protontts.so", b"x")
     for f in (p / "proton", p / "files/bin/wineserver"):
         f.chmod(f.stat().st_mode | stat.S_IXUSR)
@@ -541,8 +541,10 @@ def fake_proton(world, body):
 
 def test_proton_runner_passes_the_guides_variables(world):
     wp = world.standard()
-    proton = fake_proton(world, 'echo "DATA=$STEAM_COMPAT_DATA_PATH CLIENT=$STEAM_COMPAT_CLIENT_INSTALL_PATH '
-                                'VOICES=$PROTON_VOICE_FILES WP=${WINEPREFIX-unset} ARGS=$*"\nexit 3\n')
+    # printf, not echo: dash's echo (Debian's /bin/sh) turns the \r of C:\...\regsvr32 into a carriage return.
+    proton = fake_proton(world, 'printf "%s\\n" "DATA=$STEAM_COMPAT_DATA_PATH '
+                                'CLIENT=$STEAM_COMPAT_CLIENT_INSTALL_PATH VOICES=$PROTON_VOICE_FILES '
+                                'WP=${WINEPREFIX-unset} ARGS=$*"\nexit 3\n')
     world.env.environ["WINEPREFIX"] = "/somewhere/else"
     layout = wtf.detect_layout(world.prefix)
     runner = wtf.ProtonRunner(world.env, proton, layout, world.faugus_data / "voices")

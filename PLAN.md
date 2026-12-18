@@ -17,8 +17,9 @@ Proton Voice Files + alapértelmezett SAPI-hang + `winePlatformTTS 1` + SapiFix.
 Kézi felülírások minden parancshoz: `--prefix DIR`, `--proton DIR`, `--voices DIR`;
 `apply`/`undo`-hoz `--dry-run` (csak kiírja, mit tenne) és `--yes`; `apply`-hoz
 `--voice female|male|keep`, `--sapifix-version 1.4.0|latest`, `--sapifix-zip FÁJL`,
-`--voice-test`/`--no-voice-test`; `undo`-hoz `--session NÉV`. Nyelv: magyar, ha a `LANG`
-`hu_*`, egyébként angol.
+`--voice-test`/`--no-voice-test`; `undo`-hoz `--session NÉV`. Nyelv: `--lang hu|en`, ha meg van adva (mindent felülír); különben a POSIX-sorrend: az
+`LC_ALL`, `LC_MESSAGES`, `LANG` közül az első nem üres dönt: `hu` vagy `hu_*` esetén
+magyar, minden más esetben (a `C` és a `POSIX` is) angol.
 
 ## Felderítés (a check alapja, minden más mód is ezt használja)
 
@@ -203,8 +204,21 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   wineserver-szervermappa névképzés, nyelvválasztás.
 - A check „csak olvas” garanciája: a teszt a futás előtt és után összeveti a fixture fa
   összes fájljának mtime/hash-ét.
+- Hálózat nélkül: a `tests/conftest.py` minden tesztben letiltja a hálózatot (a
+  `fetch_url` és az `urllib.request.urlopen` hibát dob), így minden SapiFix-letöltés
+  mockolt; a `proton run` helyett hamis runner vagy hamis `proton` szkript fut.
+- `ci/check_on_fixture.py`: fixture-prefixet épít egy ideiglenes mappában, és azon a
+  valódi parancssorból futtatja a `check`-et (`--lang en` és `--lang hu`), a várt
+  állapotot ellenőrizve.
+- Konténerek (`ci/run-containers.sh`, Podman): python:3.8 (a minimális verzió), Ubuntu
+  22.04, Debian 12, Fedora, openSUSE Tumbleweed, Arch. A függőségek hálózattal egy helyi
+  image-be kerülnek, a tesztek és a fixture-check `--network=none` mellett, csak olvasható
+  repó-csatolással futnak.
+- GitHub Actions (`.github/workflows/ci.yml`): ugyanez a mátrix konténer-jobokként, pushra
+  (main), pull requestre és kézi indításra.
 - Kézi elfogadási teszt a tesztelt környezetben (CachyOS, Faugus 2.6.5, Proton-CachyOS),
-  valódi prefixen, csak `check` és `report`.
+  valódi prefixen: `check` és `report` a fejlesztő gépén bármikor; `apply`/`undo` csak a
+  karbantartó kézi futtatásával.
 
 ## Állapot
 - [x] Projekt alapfájlok, kézi útmutatók a `docs/` alatt
@@ -218,8 +232,13 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   `proton run` mockolva, a `ProtonRunner` egy hamis `proton` szkripttel valódi
   folyamatként tesztelve. Python 3.14-en futtatva; a 3.8-as kompatibilitás csak
   nyelvtani elemzéssel és API-kereséssel ellenőrizve.
-  - [ ] Éles teszt valódi prefixen (a karbantartó végzi): A) gyors (`_retail_`
-    winePlatformTTS, apply/undo), B) teljes, tiszta állapotból.
+  - [x] Éles teszt valódi prefixen a tesztelt környezetben (2026-12-18, Faugus 2.6.5,
+    Proton-CachyOS): tiszta állapotból (férfi alapértelmezett hang, SapiFix és
+    `winePlatformTTS` nélkül) indított `apply` után a játékban (`_retail_`) a Proton Voice
+    szól.
+- [x] Nyelvválasztás a POSIX-sorrend szerint, `--lang hu|en` (0.3.0)
+- [x] Konténeres tesztek (python:3.8, Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed,
+  Arch: mind zöld, 99 teszt + fixture-check) és GitHub Actions CI ugyanerre a mátrixra (0.3.0)
 - [ ] `report` mód
 - [ ] interaktív varázsló (paraméter nélkül)
 - [ ] README (magyar + angol)

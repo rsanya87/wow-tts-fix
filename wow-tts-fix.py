@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 # The only tested setup (see CLAUDE.md / PLAN.md).
 TESTED_FAUGUS_VERSION = "2.6.5"
@@ -483,9 +483,20 @@ MSG: Dict[str, Tuple[str, str]] = {
 }
 
 
-def detect_lang(environ: Dict[str, str]) -> str:
-    """Hungarian if LANG is hu_*, else English (CLAUDE.md)."""
-    return "hu" if environ.get("LANG", "").lower().startswith("hu") else "en"
+def detect_lang(environ: Dict[str, str], override: Optional[str] = None) -> str:
+    """The message language: --lang, else the POSIX locale order (LC_ALL, LC_MESSAGES, LANG).
+
+    The first non-empty variable decides; Hungarian if it is hu or hu_*, English for
+    anything else, C and POSIX included.
+    """
+    if override in ("hu", "en"):
+        return override
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = environ.get(var, "")
+        if value:
+            lang = value.split(".", 1)[0].split("@", 1)[0].lower()
+            return "hu" if lang == "hu" or lang.startswith("hu_") else "en"
+    return "en"
 
 
 def t(msg_id: str, **kw: object) -> str:
@@ -2806,6 +2817,8 @@ def _common_options(suppress: bool) -> argparse.ArgumentParser:
     p.add_argument("--proton", type=Path, help="the Proton folder (the one with the proton script)", **d)
     p.add_argument("--voices", type=Path, help="the Proton Voice Files folder", **d)
     p.add_argument("--dry-run", action="store_true", help="apply/undo: only show what would be done", **d)
+    p.add_argument("--lang", choices=("hu", "en"), help="message language (default: from LC_ALL, LC_MESSAGES, "
+                                                         "LANG)", **d)
     return p
 
 
@@ -2847,8 +2860,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None, env: Optional[Env] = None) -> int:
     global LANG
     env = env or Env.from_os()
-    LANG = detect_lang(env.environ)
     args = build_parser().parse_args(argv)
+    LANG = detect_lang(env.environ, args.lang)
     if not getattr(args, "sapifix_version", None):
         args.sapifix_version = SAPIFIX_VERSION
     for opt in ("prefix", "proton", "voices", "sapifix_zip"):

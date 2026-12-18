@@ -8,7 +8,7 @@ A docs/wow-tts-proton-setup-hu.pdf a kipróbált, működő kézi útmutató. Ez
 
 ## Technika
 - Python 3.8+, csak standard library, egyetlen futtatható fájl: wow-tts-fix.py
-- Felhasználói üzenetek: magyar, ha a LANG hu_*, egyébként angol. Kód, kommentek, commit üzenetek: angol.
+- Felhasználói üzenetek: magyar vagy angol; a --lang hu|en mindent felülír, különben az LC_ALL, LC_MESSAGES, LANG közül az első nem üres dönt (hu/hu_* = magyar, minden más, a C/POSIX is = angol). Kód, kommentek, commit üzenetek: angol.
 - Tesztek: pytest, csak fixture-prefixekkel. Teszt soha nem nyúlhat valódi prefixhez.
 
 ## Kemény szabályok

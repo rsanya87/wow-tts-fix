@@ -28,10 +28,46 @@ def statuses(world, *argv):
 # --------------------------------------------------------------------------- language
 
 
-@pytest.mark.parametrize("lang,want", [("hu_HU.UTF-8", "hu"), ("hu", "hu"), ("en_US.UTF-8", "en"), ("", "en"),
-                                       ("de_DE.UTF-8", "en")])
-def test_detect_lang(lang, want):
+@pytest.mark.parametrize("lang,want", [("hu_HU.UTF-8", "hu"), ("hu", "hu"), ("hu_HU@euro", "hu"),
+                                       ("en_US.UTF-8", "en"), ("", "en"), ("de_DE.UTF-8", "en"), ("C", "en"),
+                                       ("POSIX", "en"), ("C.UTF-8", "en"), ("hungarian", "en")])
+def test_detect_lang_from_lang(lang, want):
     assert wtf.detect_lang({"LANG": lang}) == want
+
+
+@pytest.mark.parametrize("environ,want", [
+    ({"LC_ALL": "en_US.UTF-8", "LC_MESSAGES": "hu_HU.UTF-8", "LANG": "hu_HU.UTF-8"}, "en"),
+    ({"LC_ALL": "C", "LANG": "hu_HU.UTF-8"}, "en"),
+    ({"LC_ALL": "", "LC_MESSAGES": "hu_HU.UTF-8", "LANG": "en_US.UTF-8"}, "hu"),
+    ({"LC_MESSAGES": "", "LANG": "hu_HU.UTF-8"}, "hu"),
+    ({"LC_MESSAGES": "POSIX", "LANG": "hu_HU.UTF-8"}, "en"),
+    ({}, "en"),
+])
+def test_detect_lang_posix_order(environ, want):
+    assert wtf.detect_lang(environ) == want
+
+
+@pytest.mark.parametrize("override,environ,want", [
+    ("en", {"LC_ALL": "hu_HU.UTF-8"}, "en"),
+    ("hu", {"LC_ALL": "C"}, "hu"),
+    (None, {"LC_ALL": "hu_HU.UTF-8"}, "hu"),
+])
+def test_detect_lang_override(override, environ, want):
+    assert wtf.detect_lang(environ, override) == want
+
+
+def test_lang_option_overrides_the_environment(world, capsys, monkeypatch):
+    world.env.environ.update({"LC_ALL": "hu_HU.UTF-8", "LANG": "hu_HU.UTF-8"})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    wtf.main(["--lang", "en", "check"], env=world.env)
+    assert "check (read only" in capsys.readouterr().out
+    wtf.main(["check"], env=world.env)
+    assert "ellenőrzés (csak olvas" in capsys.readouterr().out
+    world.env.environ["LC_ALL"] = "C"
+    wtf.main(["--lang", "hu", "check"], env=world.env)
+    assert "ellenőrzés (csak olvas" in capsys.readouterr().out
+    wtf.main(["check", "--lang", "hu"], env=world.env)
+    assert "ellenőrzés (csak olvas" in capsys.readouterr().out
 
 
 def test_every_message_has_both_languages():

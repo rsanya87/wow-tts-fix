@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-18
+
+### Added
+- `--lang hu|en`, before or after the command; it overrides the environment.
+- `ci/run-containers.sh`: the tests and a check on a fixture prefix in Podman containers (python:3.8,
+  Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed, Arch), with no network while they run.
+- `ci/check_on_fixture.py`: builds a fixture prefix and runs the real `check` command on it.
+- GitHub Actions CI on the same matrix.
+- The tests refuse any network access, so every SapiFix download is mocked.
+
+### Changed
+- The message language follows the POSIX order: the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG`;
+  Hungarian for `hu`/`hu_*`, English otherwise (also for `C` and `POSIX`).
+
+### Fixed
+- A test's fake `proton` script used `echo`, which dash (Debian's `/bin/sh`) mangles on backslashes.
+
 ## 0.2.0 - 2026-12-18
 
 ### Added

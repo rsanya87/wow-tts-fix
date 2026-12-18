@@ -223,6 +223,17 @@ class World:
         return out
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """No test may reach the network: downloads are always mocked."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("network access in a test")
+
+    monkeypatch.setattr(wtf, "fetch_url", refuse)
+    monkeypatch.setattr(wtf.urllib.request, "urlopen", refuse)
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(wtf, "SAPIFIX_DLL_SHA256", FAKE_DLL_SHA256)

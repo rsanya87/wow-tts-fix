@@ -29,3 +29,4 @@ CachyOS, Faugus Launcher 2.6.5, Proton-CachyOS. Ez az egyetlen kipróbált út; 
 
 ## Dokumentáció
 Minden lezárt munkaszakasz után frissítsd a PLAN.md-t (mi kész, mi következik) és a CHANGELOG.md-t.
+Munkamenet elején, ha van HANDOFF.md (helyi, nincs a repóban), olvasd el; munkamenet végén frissítsd.

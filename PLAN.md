@@ -227,6 +227,9 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
 - A kiadás egyetlen fájl: `wow-tts-fix.py` a GitHub-release eszközeként; a README a
   `releases/latest/download/wow-tts-fix.py` címről töltet le (`curl | bash` nélkül).
 - Kiadás csak piszkozatként (draft) készül; a publikálás a karbantartó dolga.
+- Ha a `wow-tts-fix.py` a piszkozat elkészülte után változik: a piszkozat célcommitját
+  átállítjuk, az eszközt (asset) lecseréljük, és a jegyzetben az SHA256-ot is frissítjük;
+  a jegyzet, a GitHub digest és a letöltött fájl hash-ének egyeznie kell.
 - README.md (angol) és README.hu.md (magyar), egymásra hivatkozva; hibajelentő
   issue-sablon (`.github/ISSUE_TEMPLATE/bug_report.yml`), ami kéri a report kimenetét.
 
@@ -346,8 +349,12 @@ Cél: a Steam-en nem-Steam játékként felvett Battle.net/WoW támogatása (`ch
 - [x] A karbantartó valódi gépi próbája után (varázsló, report): a varázsló nem blokkol, ha
   nincs teendő; Valve Proton Experimental/Hotfix megnevezése; egyes/többes számú angol
   üzenetek (0.3.0); 124 pytest-teszt
+- [x] A játékbeli útmutató az Audio Assist menüre mutat (Combat Audio Alerts, Chat Text to
+  Speech, Screen Narrator), a READMEkben és az apply záróüzenetében is (0.3.0); 127 pytest-teszt
 - [x] LICENSE: MIT (a karbantartó döntése); a `wow-tts-fix.py` fejlécében is, mert a
   kiadásban egyedül terjed
-- [x] A repó nyilvános; a v0.3.0 piszkozat kiadás elkészült a `wow-tts-fix.py`-jal (a
-  publikálás a karbantartó dolga)
+- [x] A repó nyilvános; a v0.3.0 kiadás publikálva (2026-12-18, a karbantartó; tag a
+  `86dd3e5`-ön). Letöltési próba: a `releases/latest/download` és a
+  `releases/download/v0.3.0` link is működik, az SHA256 egyezik a jegyzetben lévővel; a
+  letöltött fájl varázslója a valódi prefixen mindent OK-nak mutatott.
 - [ ] 0.4: első lépésként Steam (lásd fent, éles teszttel), utána Lutris és Heroic

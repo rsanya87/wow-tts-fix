@@ -8,3 +8,6 @@ venv/
 # Downloaded SapiFix archives and binaries must never be committed
 *.zip
 *.dll
+
+# Local session handoff notes (may contain machine-specific data)
+HANDOFF.md

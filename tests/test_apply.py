@@ -87,6 +87,16 @@ def apply(world, *argv, answers=None, fetch=no_fetch, runner=FakeRunner):
         env, args, out, pr, runner_factory=runner, fetch=fetch))
 
 
+def wizard(world, *argv, answers=None, fetch=no_fetch, runner=FakeRunner, zip_path=None):
+    """The wizard takes no apply options; a test's local zip is set after parsing, as no download is allowed."""
+
+    def run(env, args, out, pr):
+        args.sapifix_zip = zip_path
+        return wtf.run_wizard(env, args, out, pr, runner_factory=runner, fetch=fetch)
+
+    return _run(world, None, argv, answers, run)
+
+
 def undo(world, *argv, answers=None, runner=FakeRunner):
     return _run(world, "undo", argv, answers, lambda env, args, out, pr: wtf.run_undo(
         env, args, out, pr, runner_factory=runner))
@@ -94,7 +104,7 @@ def undo(world, *argv, answers=None, runner=FakeRunner):
 
 def _run(world, cmd, argv, answers, fn):
     buf = io.StringIO()
-    args = wtf.build_parser().parse_args([cmd] + list(argv))
+    args = wtf.build_parser().parse_args(([cmd] if cmd else []) + list(argv))
     if not args.sapifix_version:
         args.sapifix_version = wtf.SAPIFIX_VERSION
     for opt in ("prefix", "proton", "voices", "sapifix_zip"):
@@ -410,7 +420,7 @@ def test_apply_registration_failure_is_reported_and_undoable(world):
     originals = {p: p.read_bytes() for p in (wp / "system.reg", cfg)}
     FakeRunner.code, FakeRunner.registers = 1, False
     code, out = apply(world, *FULL, "--sapifix-zip", str(world.zip_path))
-    assert code == 1 and "Registering SapiFix failed" in out and "wow-tts-fix undo" in out
+    assert code == 1 and "Registering SapiFix failed" in out and "python3 wow-tts-fix.py undo" in out
     assert manifest(sessions(world)[0])["steps"][-1]["op"] == "register_sapifix"
     code, out = undo(world, "--yes")
     assert code == 0, out
@@ -590,3 +600,86 @@ def test_apply_latest_replaces_an_older_dll(world, monkeypatch):
     assert code == 0, out
     assert (world.prefix / "drive_c/Program Files/SapiFix/sapifix.dll").read_bytes() == b"v1.5.0 build"
     assert "not tested" in out
+
+
+# --------------------------------------------------------------------------- wizard
+
+
+def test_wizard_sets_everything_up(world):
+    wp, cfg = fresh_world(world)
+    code, out = wizard(world, zip_path=world.zip_path, answers=["1", "i", "n"])
+    assert code == 0, out
+    assert "[MISSING]" in out and "Some of it is still missing" in out
+    assert out.count("[OK]") >= 10 and "Everything is set up." in out, out
+    assert 'SET winePlatformTTS "1"' in cfg.read_text()
+    assert wtf.sapifix_registered(wtf.Registry.load(wp / "system.reg"), wp)
+    assert len(sessions(world)) == 1
+
+
+def test_wizard_with_nothing_to_do_changes_nothing(world):
+    world.standard()
+    before = world.snapshot()
+    code, out = wizard(world, answers=[])
+    assert code == 0 and "Everything is set up." in out and "[MISSING]" not in out
+    assert world.snapshot() == before
+
+
+def test_wizard_cancelled_changes_nothing(world):
+    fresh_world(world)
+    before = world.snapshot()
+    code, out = wizard(world, zip_path=world.zip_path, answers=["1", "n"])
+    assert code == 1 and world.snapshot() == before
+
+
+def test_wizard_without_terminal_only_explains(world):
+    fresh_world(world)
+    before = world.snapshot()
+    code, out = wizard(world)
+    assert code == 1 and "apply --yes" in out and world.snapshot() == before
+
+
+def test_wizard_waits_until_the_game_is_closed(world):
+    wp, cfg = fresh_world(world)
+    world.add_process(90, "Wow.exe", [r"C:\WoW\_retail_\Wow.exe"], environ={"WINEPREFIX": str(wp)})
+    answers = iter(["", "1", "i", "n"])
+
+    def answer(question):
+        a = next(answers)
+        if question == wtf.t("wizard.press_enter"):
+            import shutil
+            shutil.rmtree(str(world.proc / "90"))  # the user closed the game
+        return a
+
+    args = wtf.build_parser().parse_args([])
+    args.sapifix_zip = world.zip_path
+    buf = io.StringIO()
+    prompter = wtf.Prompter(interactive=True, assume_yes=False, out=buf, input_fn=answer)
+    code = wtf.run_wizard(world.env, args, wtf.Printer(buf, color=False), prompter, runner_factory=FakeRunner,
+                          fetch=no_fetch)
+    out = buf.getvalue()
+    assert code == 0, out
+    assert "Close both completely" in out and 'SET winePlatformTTS "1"' in cfg.read_text()
+
+
+def test_wizard_quit_while_the_game_runs(world):
+    wp, _ = fresh_world(world)
+    world.add_process(90, "Wow.exe", [r"C:\WoW\_retail_\Wow.exe"], environ={"WINEPREFIX": str(wp)})
+    before = world.snapshot()
+    code, out = wizard(world, answers=["q"])
+    assert code == 1 and world.snapshot() == before
+
+
+def test_wizard_non_faugus_prefix_points_to_the_issues(world):
+    world.add_proton()
+    other = world.home / "Games/other-launcher/pfx"
+    world.add_prefix(prefix=other, layout="umu")
+    before = world.snapshot()
+    code, out = wizard(world, "--prefix", str(other))
+    assert code == 2 and "not a Faugus prefix" in out and "only Faugus Launcher" in out
+    assert wtf.ISSUES_URL in out and world.snapshot() == before
+
+
+def test_wizard_without_faugus(world):
+    code, out = wizard(world)
+    assert code == 1 and "Faugus Launcher was not found" in out and wtf.ISSUES_URL in out
+

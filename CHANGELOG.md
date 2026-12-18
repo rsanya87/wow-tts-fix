@@ -4,7 +4,17 @@
 
 ## 0.3.0 - 2026-12-18
 
+The first release. It supports Faugus Launcher only; Steam, Lutris and Heroic are planned for 0.4.
+
 ### Added
+- Running without parameters starts a wizard: it checks everything, shows a short summary and, if
+  something is missing, asks and then runs `apply`. If the prefix is not a Faugus prefix, it says so and
+  points to the issue tracker.
+- `report`: a read-only diagnostic report for bug reports, with the program, Python, distribution,
+  Faugus and Proton versions and every check step. English by default (`--lang` overrides). The home
+  folder is shown as `~`, and the user name, host name and process IDs are left out.
+- `README.md` (English) and `README.hu.md` (Hungarian).
+- A bug report issue form that asks for the `report` output.
 - `--lang hu|en`, before or after the command; it overrides the environment.
 - `ci/run-containers.sh`: the tests and a check on a fixture prefix in Podman containers (python:3.8,
   Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed, Arch), with no network while they run.
@@ -13,6 +23,7 @@
 - The tests refuse any network access, so every SapiFix download is mocked.
 
 ### Changed
+- The undo hints say `python3 wow-tts-fix.py undo`, the way the README runs the tool.
 - The message language follows the POSIX order: the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG`;
   Hungarian for `hu`/`hu_*`, English otherwise (also for `C` and `POSIX`).
 

@@ -5,7 +5,8 @@
 Automates docs/wow-tts-proton-setup-hu.pdf: Proton Voice Files, the default SAPI
 voice, winePlatformTTS 1 and SapiFix. Python 3.8+, standard library only.
 
-This version implements the read-only `check` command.
+Commands: check and report (read only), apply and undo; with no command, a wizard.
+Apply works on Faugus Launcher prefixes only in this version.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -68,7 +71,9 @@ STEAM_FLATPAK_ID = "com.valvesoftware.Steam"
 NON_PROTON_RUNNERS = {
     "linux-native", "steam", "umu-steamrt4", "umu-sniper", "umu-soldier", "umu-scout", "umu-host",
 }
-UMU_DEFAULT_PROTON = "UMU-Latest"  # umu-launcher's default when PROTONPATH is empty
+UMU_DEFAULT_PROTON = "UMU-Latest"
+REPO_URL = "https://github.com/rsanya87/wow-tts-fix"
+ISSUES_URL = REPO_URL + "/issues"  # umu-launcher's default when PROTONPATH is empty
 
 WOW_EXE_RE = re.compile(r"^wow[a-z0-9-]*\.exe$", re.IGNORECASE)
 BATTLENET_EXE_RE = re.compile(r"^battle\.net.*\.exe$", re.IGNORECASE)
@@ -91,8 +96,41 @@ MSG: Dict[str, Tuple[str, str]] = {
     "action": ("What to do", "Teendő"),
     "header": ("wow-tts-fix {v}: check (read only, changes nothing)",
                "wow-tts-fix {v}: ellenőrzés (csak olvas, semmit nem módosít)"),
-    "not_implemented": ("The '{cmd}' command is not implemented yet. Only check, apply and undo work in this version.",
-                        "A(z) „{cmd}” parancs még nincs kész. Ebben a verzióban a check, az apply és az undo működik."),
+    # wizard
+    "wizard.header": ("wow-tts-fix {v}: good-quality WoW text-to-speech on Linux",
+                      "wow-tts-fix {v}: jó minőségű WoW-felolvasás (TTS) Linuxon"),
+    "wizard.intro": ("First it looks at what is set up already (this changes nothing), then it asks before doing "
+                     "anything.",
+                     "Először megnézem, mi van már beállítva (ez semmit nem módosít), és mielőtt bármit tennék, "
+                     "rákérdezek."),
+    "wizard.no_faugus": ("Faugus Launcher was not found. This version works only with Faugus Launcher "
+                         "(Steam, Lutris and Heroic are planned).",
+                         "Nem találtam Faugus Launchert. Ez a verzió csak a Faugus Launcherrel működik (a Steam, a "
+                         "Lutris és a Heroic támogatása tervben van)."),
+    "wizard.not_faugus": ("{p} is not a Faugus prefix. This version supports only Faugus Launcher; other launchers "
+                          "are planned. The read-only check works on any prefix: wow-tts-fix.py check --prefix ...",
+                          "A(z) {p} nem Faugus-prefix. Ez a verzió még csak a Faugus Launchert támogatja; a többi "
+                          "launcher tervben van. A csak olvasó ellenőrzés bármely prefixen fut: wow-tts-fix.py "
+                          "check --prefix ..."),
+    "wizard.issues": ("Questions, other launchers, problems: {url}", "Kérdés, más launcher, hiba: {url}"),
+    "wizard.impossible": ("This setup cannot work in this prefix (see NOT POSSIBLE above). Nothing was changed.",
+                          "Ebben a prefixben ez a beállítás nem működhet (lásd fent: NEM LEHETSÉGES). Semmit nem "
+                          "módosítottam."),
+    "wizard.details": ("Details: python3 wow-tts-fix.py check", "Részletek: python3 wow-tts-fix.py check"),
+    "wizard.close_first": ("WoW or Battle.net is still running in this prefix. Close both completely (Battle.net "
+                           "also from the tray), then wait a few seconds.",
+                           "A WoW vagy a Battle.net még fut ebben a prefixben. Zárd be mindkettőt teljesen (a "
+                           "Battle.netet a tálcáról is), majd várj pár másodpercet."),
+    "wizard.press_enter": ("Press Enter when they are closed (q: quit): ",
+                           "Nyomj Entert, ha bezártad őket (q: kilépés): "),
+    "wizard.no_terminal": ("Something is missing. To set it up, run this in a terminal, or: python3 wow-tts-fix.py "
+                           "apply --yes",
+                           "Valami hiányzik. A beállításhoz futtasd terminálban, vagy: python3 wow-tts-fix.py "
+                           "apply --yes"),
+    "wizard.will_apply": ("Some of it is still missing. Here is what I would do; nothing changes until you say yes. "
+                          "Everything is backed up first and can be undone with: python3 wow-tts-fix.py undo",
+                          "Még hiányzik néhány dolog. Megmutatom, mit csinálnék; amíg nem mondasz igent, semmi nem "
+                          "változik. Minden előbb mentésre kerül, és visszavonható: python3 wow-tts-fix.py undo"),
     "dry_run_only_apply": ("--dry-run only applies to apply and undo.",
                            "A --dry-run csak az apply és az undo mellett használható."),
     # Faugus
@@ -374,8 +412,8 @@ MSG: Dict[str, Tuple[str, str]] = {
                               "Napló: {log}"),
     "apply.verify_failed": ("The check after writing failed: {what}", "Az írás utáni ellenőrzés nem sikerült: {what}"),
     "apply.failed": ("Stopped: {err}", "Leálltam: {err}"),
-    "apply.failed.do": ("What was done so far is in the backup and can be undone: wow-tts-fix undo",
-                        "Ami eddig elkészült, az a mentésben van, és visszavonható: wow-tts-fix undo"),
+    "apply.failed.do": ("What was done so far is in the backup and can be undone: python3 wow-tts-fix.py undo",
+                        "Ami eddig elkészült, az a mentésben van, és visszavonható: python3 wow-tts-fix.py undo"),
     "apply.wineserver_left": ("The prefix's wineserver did not stop: system.reg may not be written out yet.",
                               "A prefix wineservere nem állt le: lehet, hogy a system.reg még nincs kiírva."),
     "apply.voice_test_q": ("Play a short voice test now (the prefix's default voice, without WoW)?",
@@ -387,7 +425,7 @@ MSG: Dict[str, Tuple[str, str]] = {
     "apply.voice_not_heard": ("If it stayed silent: check the sound output and the Proton Voice Files. Log: {log}",
                               "Ha néma maradt: ellenőrizd a hangkimenetet és a Proton Voice Files csomagot. "
                               "Napló: {log}"),
-    "apply.undo_hint": ("To undo it: wow-tts-fix undo", "Visszavonás: wow-tts-fix undo"),
+    "apply.undo_hint": ("To undo it: python3 wow-tts-fix.py undo", "Visszavonás: python3 wow-tts-fix.py undo"),
     "apply.after": ("The check after apply:", "Az ellenőrzés az apply után:"),
     "apply.ingame": ("In WoW: Options -> Accessibility -> Text to Speech, choose \u201cProton Voice - English "
                      "(United States) - libritts-r 14\u201d (female) or \u201c... libritts-r 3\u201d (male).",
@@ -1943,6 +1981,13 @@ class Prompter:
             return default
         return ans in ("y", "yes", "i", "igen")
 
+    def pause(self, prompt: str) -> bool:
+        """Wait for Enter; False on q or end of input."""
+        if not self.interactive:
+            return False
+        ans = self._ask(prompt)
+        return ans is not None and ans not in ("q", "quit", "k", "kilép")
+
     def choose(self, question: str, options: Sequence[Tuple[str, str]], default: str) -> str:
         if not self.interactive:
             return default
@@ -2466,19 +2511,26 @@ def pick_voice(ctx: Ctx, args: argparse.Namespace, reg: Registry) -> Tuple[str, 
 
 
 def run_apply(env: Env, args: argparse.Namespace, out: "Printer", prompter: Prompter,
-              runner_factory=None, fetch=fetch_url) -> int:
-    out.line(t("apply.header", v=VERSION))
-    out.line()
-    target, faugus = choose_target(env, args, out, prompter)
-    if target is None:
-        return 1
-    out.line(t("apply.check_first"))
-    print_target_header(env, target, out)
+              runner_factory=None, fetch=fetch_url, chosen: Optional[Tuple[Target, List[FaugusInstall]]] = None
+              ) -> int:
+    """apply; `chosen` (from the wizard): the target is already picked and its check already shown."""
+    if chosen is None:
+        out.line(t("apply.header", v=VERSION))
+        out.line()
+        target, faugus = choose_target(env, args, out, prompter)
+        if target is None:
+            return 1
+        out.line(t("apply.check_first"))
+        print_target_header(env, target, out)
+    else:
+        target, faugus = chosen
     worst = 0
     for s in check_target(env, target, faugus, args, find_protons(env)):
-        out.step(s)
+        if chosen is None:
+            out.step(s)
         worst = max(worst, SEVERITY[s.status])
-    out.line()
+    if chosen is None:
+        out.line()
     layout = detect_layout(target.prefix)
     if not layout.is_proton or worst >= 2:
         out.line(t("apply.not_possible"))
@@ -2804,6 +2856,150 @@ def undo_unregister(env: Env, out: "Printer", prompter: Prompter, manifest: dict
     return True
 
 
+# --------------------------------------------------------------------------- report
+
+
+def os_release(env: Env) -> str:
+    for path in ("/etc/os-release", "/usr/lib/os-release"):
+        try:
+            text = read_text(env.sys_path(path), 65536)
+        except OSError:
+            continue
+        values = dict(re.findall(r'^([A-Z_]+)="?([^"\n]*)"?$', text, re.MULTILINE))
+        name = values.get("PRETTY_NAME") or " ".join(x for x in (values.get("NAME"), values.get("VERSION_ID")) if x)
+        if name:
+            return name
+    return "unknown"
+
+
+def identity(env: Env) -> Tuple[Optional[str], Optional[str]]:
+    """The user name and host name, only so that report can take them out."""
+    user = env.environ.get("USER") or env.environ.get("LOGNAME")
+    if not user:
+        try:
+            import pwd
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except (ImportError, KeyError):
+            user = None
+    try:
+        host: Optional[str] = socket.gethostname()
+    except OSError:
+        host = None
+    return user, host
+
+
+def scrub(env: Env, text: str) -> str:
+    """No personal data: home -> ~, user name -> <user>, host name -> <host>, no PIDs."""
+    for home in sorted({str(env.home), realpath(env.home)}, key=len, reverse=True):
+        text = re.sub(r"%s(?=$|[/\s\"')])" % re.escape(home), "~", text, flags=re.MULTILINE)
+    user, host = identity(env)
+    if user and len(user) >= 2:
+        # As a path component (/run/media/<user>/..., C:\users\<user>\...) or a word on its own.
+        text = re.sub(r"(?<=[/\\])%s(?=$|[/\\\s\"')])" % re.escape(user), "<user>", text, flags=re.MULTILINE)
+    if host and len(host) >= 3:
+        text = re.sub(r"(?<![\w.-])%s(?![\w-])" % re.escape(host), "<host>", text)
+    text = re.sub(r" \(PID [0-9, ]+\)", "", text)
+    text = re.sub(r"\bPID \d+", "PID <n>", text)
+    return text
+
+
+def run_report(env: Env, args: argparse.Namespace, out: "Printer") -> int:
+    """A read-only diagnostic report to paste into a bug report."""
+    faugus = discover_faugus(env)
+    all_protons = find_protons(env)
+    lines = ["wow-tts-fix report", "",
+             "wow-tts-fix:   %s" % VERSION,
+             "Python:        %s (%s)" % (platform.python_version(), platform.python_implementation()),
+             "Distribution:  %s" % os_release(env),
+             "Kernel:        %s" % platform.release(),
+             "Locale:        %s" % ", ".join("%s=%s" % (k, env.environ[k]) for k in ("LC_ALL", "LC_MESSAGES", "LANG")
+                                             if env.environ.get(k)) or "-"]
+    if faugus:
+        for fi in faugus:
+            lines.append("Faugus:        %s (%s)" % (fi.version or "unknown version", fi.kind))
+    else:
+        lines.append("Faugus:        not found")
+    for target in select_targets(env, faugus, args.prefix):
+        layout = detect_layout(target.prefix)
+        if not layout.is_proton:
+            continue
+        loc = locate_proton(env, target, layout, args.proton)
+        info = inspect_proton(loc.path) if loc.path else None
+        if info is None:
+            lines.append("Proton:        not found (%s)" % (loc.problem or "?"))
+        else:
+            lines.append("Proton:        %s (%s), protontts: %s" % (info.name, info.version or "?",
+                                                                   "yes" if info.tts_capable else "no"))
+    capable = ["%s (%s)" % (p.name, p.version or "?") for p in all_protons if p.tts_capable]
+    lines.append("TTS Protons:   %s" % (", ".join(capable) or "none"))
+    lines.append("SapiFix:       pinned v%s, SHA256 %s" % (SAPIFIX_VERSION, SAPIFIX_DLL_SHA256))
+    lines.append("")
+    buf = io.StringIO()
+    run_check(env, args, Printer(buf, color=False))
+    lines.extend(buf.getvalue().splitlines()[2:])  # without the check's own header
+    out.line(scrub(env, "\n".join(lines)).rstrip())
+    return 0
+
+
+# --------------------------------------------------------------------------- wizard
+
+
+def print_summary(env: Env, steps: List[Step], out: "Printer") -> None:
+    """One line per step, and what to do for the ones that are not OK."""
+    for s in steps:
+        out.step(Step(s.status, s.title, [], s.action if s.status != OK else None))
+
+
+def run_wizard(env: Env, args: argparse.Namespace, out: "Printer", prompter: Prompter,
+               runner_factory=None, fetch=fetch_url) -> int:
+    out.line(t("wizard.header", v=VERSION))
+    out.line(t("wizard.intro"))
+    out.line()
+    faugus = discover_faugus(env)
+    if not faugus and args.prefix is None:
+        out.line(t("wizard.no_faugus"))
+        out.line(t("wizard.issues", url=ISSUES_URL))
+        return 1
+    target, faugus = choose_target(env, args, out, prompter)
+    if target is None:
+        out.line(t("wizard.issues", url=ISSUES_URL))
+        return 1
+    if target.source == "manual":
+        out.line(t("wizard.not_faugus", p=env.tilde(target.prefix)))
+        out.line(t("wizard.issues", url=ISSUES_URL))
+        return 2
+    print_target_header(env, target, out)
+    while True:
+        steps = check_target(env, target, faugus, args, find_protons(env))
+        out.line()
+        print_summary(env, steps, out)
+        out.line()
+        if any(s.status == IMPOSSIBLE for s in steps):
+            out.line(t("wizard.impossible"))
+            out.line(t("wizard.details"))
+            return 2
+        layout = detect_layout(target.prefix)
+        if not layout.is_proton or not scan_processes(env, layout):
+            break
+        out.line(t("wizard.close_first"))
+        if not prompter.interactive or not prompter.pause(t("wizard.press_enter")):
+            return 1
+    todo = [s for s in steps if s.status != OK]
+    if not todo:
+        out.line(t("summary.ok"))
+        out.line(t("apply.ingame"))
+        return 0
+    if not prompter.interactive:
+        out.line(t("wizard.no_terminal"))
+        return 1
+    out.line(t("wizard.will_apply"))
+    out.line()
+    code = run_apply(env, args, out, prompter, runner_factory, fetch, chosen=(target, faugus))
+    if code == 0:
+        out.line(t("summary.ok"))
+    return code
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -2826,7 +3022,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wow-tts-fix",
         description="Good-quality World of Warcraft text-to-speech on Linux (Proton Voice + winePlatformTTS + "
-                    "SapiFix).",
+                    "SapiFix). Without a command it runs a wizard: check, summary, then apply after asking.",
+        epilog="Supports Faugus Launcher only in this version. Help and bug reports: " + ISSUES_URL,
         parents=[_common_options(False)],
     )
     common = _common_options(True)
@@ -2837,7 +3034,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name, text in (("check", "read-only: show what is set up and what is missing"),
                        ("apply", "set up what is missing (with backups)"),
                        ("undo", "undo the last apply"),
-                       ("report", "read-only: a diagnostic report to paste into a bug report")):
+                       ("report", "read-only: a diagnostic report to paste into a bug report (English, no "
+                                  "personal data)")):
         sp = sub.add_parser(name, help=text, parents=[common])
         if name == "apply":
             sp.add_argument("--voice", choices=("female", "male", "keep"),
@@ -2873,15 +3071,18 @@ def main(argv: Optional[Sequence[str]] = None, env: Optional[Env] = None) -> int
     if args.dry_run and command not in ("apply", "undo"):
         print(t("dry_run_only_apply"), file=sys.stderr)
         return 2
-    if command not in ("check", "apply", "undo"):
-        print(t("not_implemented", cmd=command or "wizard"), file=sys.stderr)
-        return EXIT_INTERNAL
+    if command == "report" and args.lang is None:
+        LANG = "en"  # anyone reading the bug report can read it
     prompter = Prompter(interactive=sys.stdin.isatty(), assume_yes=args.yes, out=out.stream)
     try:
         if command == "apply":
             return run_apply(env, args, out, prompter)
         if command == "undo":
             return run_undo(env, args, out, prompter)
+        if command == "report":
+            return run_report(env, args, Printer(out.stream, color=False))
+        if command is None:
+            return run_wizard(env, args, out, prompter)
         return run_check(env, args, out)
     except KeyboardInterrupt:
         print(t("apply.cancelled"), file=sys.stderr)

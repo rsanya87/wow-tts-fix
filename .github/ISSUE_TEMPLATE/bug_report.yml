@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Magyarul is írhatsz.
+
+        Please run this command and paste its output below:
+
+        ```
+        python3 wow-tts-fix.py report
+        ```
+
+        The report leaves out personal data (your home folder shows as `~`, and there is no user name,
+        host name or process ID in it), but please read it before you post it.
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `python3 wow-tts-fix.py report`
+      description: Paste it as it is; it is formatted automatically.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, and what happened instead? Paste the full output of the command that failed, if any.
+    validations:
+      required: true
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Launcher
+      description: This version supports only Faugus Launcher; the others are planned.
+      options:
+        - Faugus Launcher
+        - Steam
+        - Lutris
+        - Heroic
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: in-game
+    attributes:
+      label: In game
+      description: Which WoW flavor (retail, classic, ...), which voice is selected under Options → Accessibility → Text to Speech, and what do you hear?
+    validations:
+      required: false

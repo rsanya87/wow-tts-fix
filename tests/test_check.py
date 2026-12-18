@@ -389,9 +389,55 @@ def test_options_before_subcommand_are_kept():
     assert args.prefix == Path("/y")
 
 
-def test_main_report_is_not_implemented_and_dry_run_needs_apply(world, capsys):
-    assert wtf.main(["report"], env=world.env) == wtf.EXIT_INTERNAL
+def test_main_dry_run_needs_apply_or_undo(world, capsys):
     assert wtf.main(["check", "--dry-run"], env=world.env) == 2
+    assert wtf.main(["report", "--dry-run"], env=world.env) == 2
+
+
+# --------------------------------------------------------------------------- report
+
+
+def test_report_is_english_read_only_and_complete(world, capsys):
+    world.standard()
+    world.write(world.root / "etc/os-release", 'NAME="Fixture"\nPRETTY_NAME="Fixture Linux 1"\n')
+    world.env.environ.update({"LC_ALL": "hu_HU.UTF-8", "LANG": "hu_HU.UTF-8"})
+    before = world.snapshot()
+    assert wtf.main(["report"], env=world.env) == 0
+    out = capsys.readouterr().out
+    assert world.snapshot() == before
+    assert out.startswith("wow-tts-fix report\n")
+    for want in ("wow-tts-fix:   " + wtf.VERSION, "Python:        3.", "Distribution:  Fixture Linux 1",
+                 "Faugus:        2.6.5 (native)", "Proton:        Proton-CachyOS", "protontts: yes",
+                 "[OK]           Faugus Launcher", "[OK]           SapiFix registration", "Everything is set up."):
+        assert want in out, want
+    assert "\x1b[" not in out  # no colours: it is pasted into a bug report
+    assert str(world.home) not in out and "~/Faugus/battlenet" in out
+
+
+def test_report_lang_option(world, capsys):
+    world.standard()
+    wtf.main(["report", "--lang", "hu"], env=world.env)
+    assert "Minden be van állítva." in capsys.readouterr().out
+
+
+def test_report_hides_user_host_and_pids(world, capsys, monkeypatch):
+    wp = world.standard()
+    monkeypatch.setattr(wtf, "identity", lambda env: ("tester", "box-07"))
+    world.add_process(4242, "wineserver", ["wineserver"], cwd="/tmp/.wine-1000/" + wtf.wineserver_dir_name(wp))
+    wtf.main(["report"], env=world.env)
+    out = capsys.readouterr().out
+    assert "wineserver" in out and "4242" not in out and str(world.home) not in out
+
+
+def test_scrub(world, monkeypatch):
+    monkeypatch.setattr(wtf, "identity", lambda env: ("tester", "box-07"))
+    home = str(world.home)
+    text = "\n".join([home, home + "/Faugus/battlenet", "x=" + home + "-other", r"C:\users\tester\AppData",
+                      "/run/media/tester/games", "/home/testers/x", "Host box-07 up, box-070 not",
+                      "wineserver (PID 77, 78)", "PID 1234 ended"])
+    assert wtf.scrub(world.env, text).split("\n") == [
+        "~", "~/Faugus/battlenet", "x=" + home + "-other", r"C:\users\<user>\AppData", "/run/media/<user>/games",
+        "/home/testers/x", "Host <host> up, box-070 not", "wineserver", "PID <n> ended"]
 
 
 def test_pinned_sapifix_hash_is_the_real_one():

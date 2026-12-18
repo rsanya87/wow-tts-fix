@@ -8,11 +8,11 @@ Proton Voice Files + alapértelmezett SAPI-hang + `winePlatformTTS 1` + SapiFix.
 
 | Parancs | Mit csinál | Ír? |
 |---|---|---|
-| (nincs) | Interaktív varázsló: felderít → összefoglal → rákérdez → `apply` → ellenőriz | igen, jóváhagyás után |
+| (nincs) | Varázsló: felderít → rövid összefoglaló → rákérdez → `apply` → ellenőriz (csak Faugus) | igen, jóváhagyás után |
 | `check` | Lépésenként OK / HIÁNYZIK / NEM LEHETSÉGES (+ FIGYELEM), minden hiánynál teendővel | **nem** |
 | `apply` | Elvégzi a hiányzó lépéseket, mentés és manifest után (egyelőre csak Faugus) | igen |
 | `undo` | Az utolsó (vagy megadott) `apply` visszaállítása a manifest alapján | igen |
-| `report` | Másolható diagnosztikai jelentés hibabejelentéshez (útvonalak, verziók, állapotok; a felhasználónév kitakarva) | **nem** |
+| `report` | Másolható diagnosztika hibajegyhez: verziók + a check minden lépése; alapból angolul, személyes adat nélkül | **nem** |
 
 Kézi felülírások minden parancshoz: `--prefix DIR`, `--proton DIR`, `--voices DIR`;
 `apply`/`undo`-hoz `--dry-run` (csak kiírja, mit tenne) és `--yes`; `apply`-hoz
@@ -188,9 +188,37 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   felhasználó megtartja a megváltozott registryt.
 - A végén a manifest `undone` mezőt kap; a második undo azt mondja, nincs mit visszavonni.
 
+## report (kész, 0.3.0)
+- Fejléc: program-, Python- (verzió és implementáció), disztró- (`/etc/os-release`
+  PRETTY_NAME), kernel-, locale-, Faugus- (verzió, natív/Flatpak) és Proton-verzió (a
+  célprefix Protonja és az összes protontts-képes Proton), a rögzített SapiFix-verzió és
+  -hash; utána a check minden lépése, színek nélkül.
+- Alapból angolul, hogy a hibajegyet bárki el tudja olvasni; a `--lang` felülírja.
+- Személyes adat nélkül (`scrub`): a home (és a valódi útvonala) helyén `~`, a
+  felhasználónév útvonal-elemként `<user>`, a hostnév `<host>`, PID-ek nélkül. Csak olvas.
+
+## Varázsló (kész, 0.3.0; paraméter nélküli futtatás)
+- Ha nincs Faugus, vagy a kiválasztott prefix nem Faugus-prefix: kimondja, hogy ez a
+  verzió még csak a Faugust támogatja, és a GitHub issue-kra mutat; semmit nem módosít.
+- Check, majd rövid összefoglaló: lépésenként egy sor, a nem OK lépéseknél a teendővel.
+- NEM LEHETSÉGES lépésnél megáll. Ha a WoW, a Battle.net vagy a prefix wineservere fut,
+  megkéri a felhasználót, hogy zárja be őket, és Enterre újra ellenőriz (q: kilépés).
+- Ha van teendő: elmagyarázza, hogy rákérdezés nélkül semmi nem változik, és minden
+  visszavonható, majd az `apply` folyamatát futtatja (hangválasztás, terv, jóváhagyás,
+  hangteszt-kérdés) a teljes check újbóli kiírása nélkül. Terminál nélkül csak
+  tájékoztat (`apply --yes`). A varázsló nem kap apply-kapcsolókat; azokhoz ott az `apply`.
+
+## Kiadás
+- Az első kiadás (0.3.0) csak Faugusszal. A Steam/Lutris/Heroic a 0.4-ben jön.
+- A kiadás egyetlen fájl: `wow-tts-fix.py` a GitHub-release eszközeként; a README a
+  `releases/latest/download/wow-tts-fix.py` címről töltet le (`curl | bash` nélkül).
+- Kiadás csak piszkozatként (draft) készül; a publikálás a karbantartó dolga.
+- README.md (angol) és README.hu.md (magyar), egymásra hivatkozva; hibajelentő
+  issue-sablon (`.github/ISSUE_TEMPLATE/bug_report.yml`), ami kéri a report kimenetét.
+
 ## Launcher-támogatás fázisokban
-1. **Faugus** (natív – tesztelt 2.6.5; Flatpak – nem tesztelt).
-2. **Steam** (compatdata/<appid>/pfx, nem Steam-játékként felvett Battle.net), **Lutris**,
+1. **Faugus** (natív – tesztelt 2.6.5; Flatpak – nem tesztelt). Első kiadás: 0.3.0.
+2. **Steam** (0.4) (compatdata/<appid>/pfx, nem Steam-játékként felvett Battle.net), **Lutris**,
    **Heroic**: a konfigformátumokat a saját forrásukból derítjük ki; addig `--prefix`
    és `--proton` kézi megadással működik a check, „nem tesztelt” jelöléssel.
 - Sima Wine (Lutris wine-runner, Bottles Wine, `~/.wine`): NEM LEHETSÉGES, mert nincs `protontts`.
@@ -239,7 +267,9 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
 - [x] Nyelvválasztás a POSIX-sorrend szerint, `--lang hu|en` (0.3.0)
 - [x] Konténeres tesztek (python:3.8, Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed,
   Arch: mind zöld, 99 teszt + fixture-check) és GitHub Actions CI ugyanerre a mátrixra (0.3.0)
-- [ ] `report` mód
-- [ ] interaktív varázsló (paraméter nélkül)
-- [ ] README (magyar + angol)
-- [ ] 2. fázis: Steam / Lutris / Heroic (apply is)
+- [x] `report` mód (0.3.0)
+- [x] Varázsló paraméter nélküli futtatásra (0.3.0)
+- [x] README.md + README.hu.md, hibajelentő issue-sablon (0.3.0); 111 pytest-teszt
+- [ ] LICENSE (a karbantartó dönt)
+- [ ] A repó nyilvánossá tétele és a v0.3.0 piszkozat kiadás (külön engedéllyel)
+- [ ] 0.4: Steam / Lutris / Heroic (apply is)

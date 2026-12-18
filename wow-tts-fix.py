@@ -121,6 +121,12 @@ MSG: Dict[str, Tuple[str, str]] = {
                            "also from the tray), then wait a few seconds.",
                            "A WoW vagy a Battle.net még fut ebben a prefixben. Zárd be mindkettőt teljesen (a "
                            "Battle.netet a tálcáról is), majd várj pár másodpercet."),
+    "wizard.running_note": ("Note: WoW or Battle.net is running in this prefix. While its wineserver runs, "
+                            "system.reg may be up to ~30 s behind, so a change made in the last half minute may not "
+                            "show here yet.",
+                            "Megjegyzés: a WoW vagy a Battle.net fut ebben a prefixben. Amíg a wineservere fut, a "
+                            "system.reg akár ~30 mp-et késhet, így az utolsó fél percben történt változás még nem "
+                            "biztos, hogy itt látszik."),
     "wizard.press_enter": ("Press Enter when they are closed (q: quit): ",
                            "Nyomj Entert, ha bezártad őket (q: kilépés): "),
     "wizard.no_terminal": ("Something is missing. To set it up, run this in a terminal, or: python3 wow-tts-fix.py "
@@ -141,6 +147,8 @@ MSG: Dict[str, Tuple[str, str]] = {
     "faugus.ver_unknown": ("(version unknown)", "(ismeretlen verzió)"),
     "faugus.untested_ver": ("Not tested with this version (tested: {t}).",
                             "Ezzel a verzióval nincs tesztelve (tesztelt: {t})."),
+    "faugus.entries.one": ("{n} game entry, of them Battle.net/WoW: {w}",
+                           "{n} játékbejegyzés, ebből Battle.net/WoW: {w}"),
     "faugus.entries": ("{n} game entries, of them Battle.net/WoW: {w}",
                        "{n} játékbejegyzés, ebből Battle.net/WoW: {w}"),
     "faugus.bad_file": ("Could not read {path}: {err}", "Nem olvasható: {path}: {err}"),
@@ -197,7 +205,7 @@ MSG: Dict[str, Tuple[str, str]] = {
                           "szülőjét)."),
     "prefix.reg_bad": ("Could not read system.reg: {err}", "A system.reg nem olvasható: {err}"),
     # Proton
-    "proton.title": ("Proton with Proton Voice (protontts)", "Proton Proton Voice-szal (protontts)"),
+    "proton.title": ("Proton with Proton Voice support (protontts)", "Proton Voice-képes Proton (protontts)"),
     "proton.src.arg": ("given with --proton", "a --proton kapcsolóval megadva"),
     "proton.src.faugus": ("the Faugus runner: \u201c{r}\u201d", "a Faugus runnere: „{r}”"),
     "proton.src.faugus_default": ("the Faugus runner: \u201cDefault\u201d = \u201c{r}\u201d",
@@ -208,10 +216,14 @@ MSG: Dict[str, Tuple[str, str]] = {
     "proton.tts_files": ("protontts: {files}", "protontts: {files}"),
     "proton.no_tts": ("This Proton has no protontts, so it cannot speak with Proton Voice: {p}",
                       "Ebben a Protonban nincs protontts, ezért Proton Voice-szal nem tud beszélni: {p}"),
-    "proton.need": ("A Proton build with Proton Voice (protontts.* files) is needed. Tested: {t}. In Faugus, set "
-                    "the game's runner to \u201cProton-CachyOS Latest\u201d.",
-                    "Proton Voice-os (protontts.* fájlokat tartalmazó) Proton kell. Tesztelt: {t}. A Faugusban "
-                    "állítsd a játék runnerét „Proton-CachyOS Latest”-re."),
+    "proton.need": ("A Proton build with Proton Voice support (protontts.* files) is needed: Proton-CachyOS "
+                    "(tested: {t}), or Valve's Proton Experimental or Proton Hotfix (protontts is detected, not "
+                    "tested; Valve's Proton has it since 10.0). In Faugus, set the game's runner to "
+                    "\u201cProton-CachyOS Latest\u201d.",
+                    "Proton Voice-képes (protontts.* fájlokat tartalmazó) Proton kell: Proton-CachyOS (tesztelt: "
+                    "{t}), vagy a Valve Proton Experimental vagy Proton Hotfix (a protontts-t felismeri, nem "
+                    "tesztelt; a Valve Protonjában a 10.0 óta van benne). A Faugusban állítsd a játék runnerét "
+                    "„Proton-CachyOS Latest”-re."),
     "proton.capable_list": ("Proton builds with protontts on this computer: {l}",
                             "Protontts-képes Proton ezen a gépen: {l}"),
     "proton.capable_none": ("No Proton with protontts was found on this computer.",
@@ -229,7 +241,8 @@ MSG: Dict[str, Tuple[str, str]] = {
     "proton.unknown": ("Could not tell which Proton runs this prefix.",
                        "Nem derült ki, melyik Proton futtatja ezt a prefixet."),
     "proton.unknown.do": ("Give it with --proton DIR.", "Add meg: --proton MAPPA."),
-    "proton.untested": ("Not the tested Proton build (tested: {t}).", "Nem a tesztelt Proton-build (tesztelt: {t})."),
+    "proton.untested": ("protontts is there, but this Proton build is not tested (tested: {t}).",
+                        "A protontts megvan, de ez a Proton-build nem tesztelt (tesztelt: {t})."),
     # Voices
     "voices.title": ("Proton Voice Files (voice model)", "Proton Voice Files (hangmodell)"),
     "voices.ok": ("{p}", "{p}"),
@@ -311,10 +324,12 @@ MSG: Dict[str, Tuple[str, str]] = {
                        "Az apply regisztrálja regsvr32-vel a proton run úton (zárt WoW és Battle.net mellett). "
                        "Enélkül a hang néma, vagy kimondja: „start” … „end”."),
     "none": ("(none)", "(nincs)"),
+    "timed_out": ("timed out", "időtúllépés"),
     # Processes
     "proc.title": ("Running programs in this prefix", "Futó programok ebben a prefixben"),
     "proc.none": ("Nothing is running in this prefix.", "Ebben a prefixben semmi nem fut."),
-    "proc.line": ("{name} (PID {pid})", "{name} (PID {pid})"),
+    "proc.line.one": ("{name} (PID {pid})", "{name} (PID {pid})"),
+    "proc.line": ("{name} (PIDs {pid})", "{name} (PID {pid})"),
     "proc.running": ("While these run, apply and undo change nothing; system.reg may also be up to ~30 s behind "
                      "what is shown here.",
                      "Amíg ezek futnak, az apply és az undo semmit nem módosít; a system.reg is akár ~30 mp-cel "
@@ -323,7 +338,9 @@ MSG: Dict[str, Tuple[str, str]] = {
                         "seconds.",
                         "Az apply előtt zárd be teljesen a WoW-ot és a Battle.netet (a tálcáról is), majd várj pár "
                         "másodpercet."),
-    "proc.unknown": ("{name} (PID {pid}): could not tell which prefix it belongs to",
+    "proc.unknown.one": ("{name} (PID {pid}): could not tell which prefix it belongs to",
+                         "{name} (PID {pid}): nem derült ki, melyik prefixhez tartozik"),
+    "proc.unknown": ("{name} (PIDs {pid}): could not tell which prefix they belong to",
                      "{name} (PID {pid}): nem derült ki, melyik prefixhez tartozik"),
     # Summary
     "summary.ok": ("Everything is set up.", "Minden be van állítva."),
@@ -407,7 +424,7 @@ MSG: Dict[str, Tuple[str, str]] = {
                                   "the registration is saved.",
                                   "A proton run nem ért véget {s} mp alatt, de a TreatAs kulcsok a system.reg-ben "
                                   "vannak: a regisztráció elmentődött."),
-    "apply.register_failed": ("Registering SapiFix failed (exit code {code}, TreatAs keys: {keys}). Log: {log}",
+    "apply.register_failed": ("Registering SapiFix failed (exit code: {code}, TreatAs keys: {keys}). Log: {log}",
                               "A SapiFix regisztrálása nem sikerült (kilépési kód: {code}, TreatAs kulcsok: {keys}). "
                               "Napló: {log}"),
     "apply.verify_failed": ("The check after writing failed: {what}", "Az írás utáni ellenőrzés nem sikerült: {what}"),
@@ -512,7 +529,7 @@ MSG: Dict[str, Tuple[str, str]] = {
     "undo.unregistering": ("Unregistering SapiFix (proton run regsvr32 /u, at most {s} s) ...",
                            "A SapiFix regisztrációjának törlése (proton run regsvr32 /u, legfeljebb {s} mp) ..."),
     "undo.unregistered": ("SapiFix unregistered.", "A SapiFix regisztrációja törölve."),
-    "undo.unreg_failed": ("Unregistering SapiFix failed (exit code {code}). Log: {log}",
+    "undo.unreg_failed": ("Unregistering SapiFix failed (exit code: {code}). Log: {log}",
                           "A SapiFix regisztrációjának törlése nem sikerült (kilépési kód: {code}). Napló: {log}"),
     "undo.no_proton": ("Cannot unregister SapiFix: the Proton the apply used is gone ({p}).",
                        "A SapiFix regisztrációja nem törölhető: az apply által használt Proton már nincs meg ({p})."),
@@ -541,6 +558,12 @@ def t(msg_id: str, **kw: object) -> str:
     en, hu = MSG[msg_id]
     text = hu if LANG == "hu" else en
     return text.format(**kw) if kw else text
+
+
+def tn(msg_id: str, count: int, **kw: object) -> str:
+    """t() for a message about `count` things: the "<msg_id>.one" variant when count is 1."""
+    one = msg_id + ".one"
+    return t(one if count == 1 and one in MSG else msg_id, **kw)
 
 
 # --------------------------------------------------------------------------- environment
@@ -1433,7 +1456,8 @@ def check_faugus(env: Env, faugus: List[FaugusInstall], manual: bool) -> Step:
         kind = t("faugus." + fi.kind)
         ver = fi.version or t("faugus.ver_unknown")
         details.append(t("faugus.found", ver=ver, kind=kind, path=env.tilde(fi.data_dir)))
-        details.append("  " + t("faugus.entries", n=len(fi.games), w=sum(1 for g in fi.games if is_wow_entry(g))))
+        details.append("  " + tn("faugus.entries", len(fi.games), n=len(fi.games),
+                                 w=sum(1 for g in fi.games if is_wow_entry(g))))
         if fi.version:
             nums = tuple(int(x) for x in re.findall(r"\d+", fi.version)[:3])
             if nums and nums < MIN_FAUGUS_VERSION:
@@ -1702,7 +1726,7 @@ def check_processes(env: Env, layout: PrefixLayout) -> Step:
         groups.setdefault((h.name, h.belongs is None), []).append(h.pid)
     for (name, unknown), pids in groups.items():
         pid_list = ", ".join(str(p) for p in pids)
-        details.append(t("proc.unknown" if unknown else "proc.line", name=name, pid=pid_list))
+        details.append(tn("proc.unknown" if unknown else "proc.line", len(pids), name=name, pid=pid_list))
     details.append(t("proc.running"))
     return Step(WARN, t("proc.title"), details, t("proc.running.do"))
 
@@ -2468,7 +2492,7 @@ def do_register(ctx: Ctx, session: BackupSession) -> None:
     elif res.timed_out and registered:
         ctx.out.line(t("apply.register_timeout_ok", s=REGSVR32_TIMEOUT))
     else:
-        raise ApplyError(t("apply.register_failed", code="timeout" if res.timed_out else res.code,
+        raise ApplyError(t("apply.register_failed", code=t("timed_out") if res.timed_out else res.code,
                            keys="ok" if registered else t("none"), log=ctx.env.tilde(session.dir / log)))
 
 
@@ -2898,7 +2922,7 @@ def scrub(env: Env, text: str) -> str:
         text = re.sub(r"(?<=[/\\])%s(?=$|[/\\\s\"')])" % re.escape(user), "<user>", text, flags=re.MULTILINE)
     if host and len(host) >= 3:
         text = re.sub(r"(?<![\w.-])%s(?![\w-])" % re.escape(host), "<host>", text)
-    text = re.sub(r" \(PID [0-9, ]+\)", "", text)
+    text = re.sub(r" \(PIDs? [0-9, ]+\)", "", text)
     text = re.sub(r"\bPID \d+", "PID <n>", text)
     return text
 
@@ -2969,26 +2993,35 @@ def run_wizard(env: Env, args: argparse.Namespace, out: "Printer", prompter: Pro
         out.line(t("wizard.issues", url=ISSUES_URL))
         return 2
     print_target_header(env, target, out)
+    proc_title = t("proc.title")
     while True:
         steps = check_target(env, target, faugus, args, find_protons(env))
+        # Running programs only matter if there is something to do: they block apply, not the check.
+        proc = next((s for s in steps if s.title == proc_title and s.status != OK), None)
+        others = [s for s in steps if s.title != proc_title]
+        todo = [s for s in others if s.status != OK]
         out.line()
-        print_summary(env, steps, out)
-        out.line()
+        print_summary(env, others, out)
         if any(s.status == IMPOSSIBLE for s in steps):
+            out.line()
             out.line(t("wizard.impossible"))
             out.line(t("wizard.details"))
             return 2
-        layout = detect_layout(target.prefix)
-        if not layout.is_proton or not scan_processes(env, layout):
+        if not todo:
+            out.line()
+            out.line(t("summary.ok"))
+            if proc is not None:
+                out.line(t("wizard.running_note"))
+            out.line(t("apply.ingame"))
+            return 0
+        if proc is None:
+            out.line()
             break
+        out.step(Step(proc.status, proc.title, proc.details[:-1]))  # the programs, without the apply note
+        out.line()
         out.line(t("wizard.close_first"))
         if not prompter.interactive or not prompter.pause(t("wizard.press_enter")):
             return 1
-    todo = [s for s in steps if s.status != OK]
-    if not todo:
-        out.line(t("summary.ok"))
-        out.line(t("apply.ingame"))
-        return 0
     if not prompter.interactive:
         out.line(t("wizard.no_terminal"))
         return 1

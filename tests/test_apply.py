@@ -683,3 +683,24 @@ def test_wizard_without_faugus(world):
     code, out = wizard(world)
     assert code == 1 and "Faugus Launcher was not found" in out and wtf.ISSUES_URL in out
 
+
+def test_wizard_with_nothing_to_do_ignores_the_running_game(world):
+    wp = world.standard()
+    world.add_process(90, "Wow.exe", [r"C:\WoW\_retail_\Wow.exe"], environ={"WINEPREFIX": str(wp)})
+    world.add_process(91, "wineserver", ["wineserver"], cwd="/tmp/.wine-1000/" + wtf.wineserver_dir_name(wp))
+    before = world.snapshot()
+    code, out = wizard(world, answers=[])  # any question would fail: there are no answers
+    assert code == 0, out
+    assert "Everything is set up." in out and "up to ~30 s behind" in out
+    assert "Close both completely" not in out and "Running programs" not in out
+    assert world.snapshot() == before
+
+
+def test_wizard_asks_to_close_the_game_only_when_there_is_something_to_do(world):
+    wp, _ = fresh_world(world)
+    world.add_process(90, "Wow.exe", [r"C:\WoW\_retail_\Wow.exe"], environ={"WINEPREFIX": str(wp)})
+    before = world.snapshot()
+    code, out = wizard(world, answers=["q"])
+    assert code == 1 and "Close both completely" in out and "Wow.exe (PID 90)" in out
+    assert "Everything is set up." not in out and world.snapshot() == before
+

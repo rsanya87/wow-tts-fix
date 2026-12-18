@@ -70,6 +70,17 @@ valamint minden Steam-könyvtár `steamapps/common/Proton*` mappája (`libraryfo
 Proton = van `proton` szkript. TTS-képes = van `protontts.*` a `files/` vagy `dist/` alatt
 (Proton-CachyOS-ben: `files/lib/wine/x86_64-{unix,windows}/protontts.{so,dll}`).
 
+### Valve Proton és protontts – a ValveSoftware/Proton és /wine forrásból, release notes
+- A `dlls/protontts` a Valve Wine-fájában 2024-03-06 óta van („protontts: Implement basic
+  TTS functionality using Piper”); a `proton_10.0` ágon megvan, a `proton_9.0`-n nincs. A
+  Proton repóban a `piper` submodule 2023-11-29 óta épül.
+- Release notes: Proton 10.0-1 (2025-04-29) „Included initial work on speech synthesis -
+  requires manual installation of Proton Voice Files (steam://install/3086180)”; 10.0-3:
+  Diablo 4 képernyőolvasó; 11.0-1: további TTS-javítások.
+- Így a Valve Proton 10.0+, a Proton Experimental és a Proton Hotfix is protontts-képes:
+  a check ezeket felismeri (OK, „nem tesztelt” megjegyzéssel); csak a Proton-CachyOS
+  tesztelt. A Steamen a Proton Voice Files a 3086180-as Steam-alkalmazás (0.4-hez).
+
 ### WoW a prefixben
 Telepítési gyökerek forrásai (unióként): a registry `InstallPath` értékei
 (`HKLM\Software\Wow6432Node\Blizzard Entertainment\World of Warcraft`), az alap
@@ -201,8 +212,11 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
 - Ha nincs Faugus, vagy a kiválasztott prefix nem Faugus-prefix: kimondja, hogy ez a
   verzió még csak a Faugust támogatja, és a GitHub issue-kra mutat; semmit nem módosít.
 - Check, majd rövid összefoglaló: lépésenként egy sor, a nem OK lépéseknél a teendővel.
-- NEM LEHETSÉGES lépésnél megáll. Ha a WoW, a Battle.net vagy a prefix wineservere fut,
-  megkéri a felhasználót, hogy zárja be őket, és Enterre újra ellenőriz (q: kilépés).
+- NEM LEHETSÉGES lépésnél megáll. Ha nincs teendő, kiírja, hogy minden be van állítva; a
+  futó WoW/Battle.net ekkor nem blokkol, csak megjegyzést kap (futó wineserver mellett a
+  system.reg ~30 mp-et késhet). Ha van teendő, és a WoW, a Battle.net vagy a prefix
+  wineservere fut, megkéri a felhasználót, hogy zárja be őket, és Enterre újra ellenőriz
+  (q: kilépés).
 - Ha van teendő: elmagyarázza, hogy rákérdezés nélkül semmi nem változik, és minden
   visszavonható, majd az `apply` folyamatát futtatja (hangválasztás, terv, jóváhagyás,
   hangteszt-kérdés) a teljes check újbóli kiírása nélkül. Terminál nélkül csak
@@ -269,7 +283,10 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   Arch: mind zöld, 99 teszt + fixture-check) és GitHub Actions CI ugyanerre a mátrixra (0.3.0)
 - [x] `report` mód (0.3.0)
 - [x] Varázsló paraméter nélküli futtatásra (0.3.0)
-- [x] README.md + README.hu.md, hibajelentő issue-sablon (0.3.0); 111 pytest-teszt
+- [x] README.md + README.hu.md, hibajelentő issue-sablon (0.3.0)
+- [x] A karbantartó valódi gépi próbája után (varázsló, report): a varázsló nem blokkol, ha
+  nincs teendő; Valve Proton Experimental/Hotfix megnevezése; egyes/többes számú angol
+  üzenetek (0.3.0); 124 pytest-teszt
 - [ ] LICENSE (a karbantartó dönt)
 - [ ] A repó nyilvánossá tétele és a v0.3.0 piszkozat kiadás (külön engedéllyel)
 - [ ] 0.4: Steam / Lutris / Heroic (apply is)

@@ -33,8 +33,10 @@ In the Wine prefix where Battle.net and WoW are installed:
 - Linux with Python 3.8 or newer (`python3`). Most distributions have it preinstalled.
 - [Faugus Launcher](https://github.com/Faugus/faugus-launcher), with Battle.net and WoW installed in a
   Faugus prefix. Start WoW once from Faugus and close it, so that its `Config.wtf` exists.
-- A Proton build with Proton Voice (protontts) selected for that game in Faugus, for example
-  [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos).
+- A Proton build with Proton Voice support (protontts), selected for that game in Faugus:
+  - [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos): tested;
+  - Valve's Proton Experimental / Proton Hotfix: protontts is detected, not tested. Valve's Proton has
+    it since 10.0.
 - The Proton Voice Files. Faugus downloads them by itself the first time it starts a game with Proton
   ("Downloading Proton Voice Files..."), into `~/.local/share/faugus-launcher/voices`.
 - An internet connection for the SapiFix download. Offline, use `--sapifix-zip` (see below).

@@ -338,6 +338,60 @@ def test_check_proton_without_tts_is_impossible(world):
     code, lines, out = statuses(world)
     assert code == 2
     assert "has no protontts" in out and "Proton-CachyOS Latest" in out
+    assert "[NOT POSSIBLE] Proton with Proton Voice support (protontts)" in " ".join(out.split())
+    assert "Proton-CachyOS (tested" in out and "Proton Experimental or Proton Hotfix" in out
+    assert "not tested" in out and "since 10.0" in out
+
+
+def test_check_proton_without_tts_names_the_builds_in_hungarian(world, monkeypatch):
+    monkeypatch.setattr(wtf, "LANG", "hu")
+    world.add_faugus()
+    world.add_proton(tts=False)
+    world.add_prefix()
+    out = statuses(world)[2]
+    assert "Proton Voice-képes Proton (protontts)" in out
+    assert "Proton-CachyOS (tesztelt" in out and "Proton Experimental vagy Proton Hotfix" in out
+
+
+def test_check_valve_proton_with_tts_is_ok_but_untested(world):
+    world.add_faugus(games=None)
+    world.add_proton(version="1794497090 experimental-11.0-20261112-x86_64")
+    world.add_prefix()
+    code, lines, out = statuses(world)
+    assert "protontts is there, but this Proton build is not tested" in out
+    assert not any("NOT POSSIBLE" in ln for ln in lines)
+
+
+@pytest.mark.parametrize("lang,n,want", [
+    ("en", 1, "1 game entry, of them Battle.net/WoW: 1"),
+    ("en", 2, "2 game entries, of them Battle.net/WoW: 1"),
+    ("en", 0, "0 game entries, of them Battle.net/WoW: 0"),
+    ("hu", 1, "1 játékbejegyzés, ebből Battle.net/WoW: 1"),
+    ("hu", 2, "2 játékbejegyzés, ebből Battle.net/WoW: 1"),
+])
+def test_counted_messages(monkeypatch, lang, n, want):
+    monkeypatch.setattr(wtf, "LANG", lang)
+    assert wtf.tn("faugus.entries", n, n=n, w=min(n, 1)) == want
+
+
+@pytest.mark.parametrize("lang,pids,want", [
+    ("en", [77], "wineserver (PID 77)"),
+    ("en", [77, 78], "wineserver (PIDs 77, 78)"),
+    ("hu", [77, 78], "wineserver (PID 77, 78)"),
+])
+def test_process_lines_count_pids(world, monkeypatch, lang, pids, want):
+    monkeypatch.setattr(wtf, "LANG", lang)
+    wp = world.standard()
+    for pid in pids:
+        world.add_process(pid, "wineserver", ["wineserver"], cwd="/tmp/.wine-1000/" + wtf.wineserver_dir_name(wp))
+    step = wtf.check_processes(world.env, wtf.detect_layout(world.prefix))
+    assert step.details[0] == want
+
+
+def test_every_one_variant_has_a_plural():
+    for key in wtf.MSG:
+        if key.endswith(".one"):
+            assert key[:-4] in wtf.MSG, key
 
 
 def test_check_runner_not_installed(world):

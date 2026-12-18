@@ -23,11 +23,19 @@ The first release. It supports Faugus Launcher only; Steam, Lutris and Heroic ar
 - The tests refuse any network access, so every SapiFix download is mocked.
 
 ### Changed
+- The Proton step is called "Proton with Proton Voice support (protontts)". When it is not possible, it
+  names the builds: Proton-CachyOS (tested), or Valve's Proton Experimental / Proton Hotfix (protontts
+  detected, not tested; Valve's Proton has it since 10.0). The READMEs list them as prerequisites.
 - The undo hints say `python3 wow-tts-fix.py undo`, the way the README runs the tool.
 - The message language follows the POSIX order: the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG`;
   Hungarian for `hu`/`hu_*`, English otherwise (also for `C` and `POSIX`).
 
 ### Fixed
+- The wizard no longer asks to close WoW and Battle.net when there is nothing to do: it says everything
+  is set up and only notes that system.reg may be up to ~30 s behind while the wineserver runs.
+- English messages with a count use the singular for one ("1 game entry", "PID 77" but "PIDs 77, 78").
+- A registration that failed by timing out says "exit code: timed out" ("kilépési kód: időtúllépés")
+  instead of "exit code timeout".
 - A test's fake `proton` script used `echo`, which dash (Debian's `/bin/sh`) mangles on backslashes.
 
 ## 0.2.0 - 2026-12-18

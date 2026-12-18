@@ -34,8 +34,10 @@ Abban a Wine-prefixben, ahová a Battle.net és a WoW telepítve van:
 - [Faugus Launcher](https://github.com/Faugus/faugus-launcher), egy Faugus-prefixbe telepített
   Battle.nettel és WoW-val. A WoW-ot egyszer indítsd el a Faugusból, majd zárd be, hogy létrejöjjön a
   `Config.wtf`.
-- Proton Voice-ot (protontts) tartalmazó Proton, a Faugusban ehhez a játékhoz kiválasztva, például a
-  [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos).
+- Proton Voice-képes (protontts-t tartalmazó) Proton, a Faugusban ehhez a játékhoz kiválasztva:
+  - [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos): tesztelt;
+  - a Valve Proton Experimental / Proton Hotfix: a protontts-t felismeri, nem tesztelt. A Valve
+    Protonjában a 10.0 óta van benne.
 - A Proton Voice Files. Ezt a Faugus magától letölti, amikor először indít játékot Protonnal
   („Downloading Proton Voice Files...”), a `~/.local/share/faugus-launcher/voices` mappába.
 - Internetkapcsolat a SapiFix letöltéséhez. Internet nélkül lásd a `--sapifix-zip` kapcsolót lent.

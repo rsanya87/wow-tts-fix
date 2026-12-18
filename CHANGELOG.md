@@ -32,6 +32,8 @@ The first release. It supports Faugus Launcher only; Steam, Lutris and Heroic ar
   Hungarian for `hu`/`hu_*`, English otherwise (also for `C` and `POSIX`).
 
 ### Fixed
+- The in-game hint after `apply` (and in the READMEs) points to Options → Accessibility → Audio Assist:
+  first Combat Audio Alerts → Combat Speaker Voice, then Chat Text to Speech and Screen Narrator.
 - The wizard no longer asks to close WoW and Battle.net when there is nothing to do: it says everything
   is set up and only notes that system.reg may be up to ~30 s behind while the wineserver runs.
 - English messages with a count use the singular for one ("1 game entry", "PID 77" but "PIDs 77, 78").

@@ -2,8 +2,9 @@
 
 [English](README.md) · **Magyar**
 
-Jó minőségű felolvasás (TTS) a World of Warcrafthoz Linuxon. A játékban a küldetésszövegeket és a chatet
-a robotos beépített hang helyett egy természetes Proton Voice-hang olvashatja fel.
+Jó minőségű felolvasás (TTS) a World of Warcrafthoz Linuxon. A játékban a harci hangjelzések (Combat
+Audio Alerts), a chat és a képernyőolvasó a robotos beépített hang helyett egy természetes Proton
+Voice-hanggal szól.
 
 A wow-tts-fix egy kipróbált kézi útmutatót automatizál ([magyar](docs/wow-tts-proton-setup-hu.pdf),
 [angol](docs/wow-tts-proton-setup-en.pdf)). Megnézi, mi van már beállítva. Minden fájlról mentést
@@ -71,8 +72,13 @@ Ha ellenőriznéd a letöltött fájlt, vesd össze ezt az ellenőrzőösszeget 
 sha256sum wow-tts-fix.py
 ```
 
-A beállítás után a WoW-ban: **Options → Accessibility → Text to Speech**, és válaszd a
-*Proton Voice - English (United States) - libritts-r 14* (női) vagy a *... libritts-r 3* (férfi) hangot.
+A beállítás után a WoW-ban: **Options → Accessibility → Audio Assist**. A
+*Proton Voice - English (United States) - libritts-r 14* (női) vagy a *... libritts-r 3* (férfi) hangot
+itt választhatod:
+
+1. **Combat Audio Alerts → Combat Speaker Voice**: a legtöbb játékos ezt használja;
+2. **Chat Text to Speech** (*Configure Text to Speech*): a chat felolvasása;
+3. **Screen Narrator → Screen Narrator Voice**.
 
 ### Parancsok
 
@@ -167,8 +173,9 @@ Faugus-prefixet módosít.
 
 - Kézzel tesztelve CachyOS-en, Faugus Launcher 2.6.5-tel, Proton-CachyOS-szel és SapiFix v1.4.0-val (2026
   december): egy meglévő Faugus-prefixben előbb visszavontuk a korábbi kézi beállítást, majd lefutott
-  az `apply`; utána a WoW-ban a `_retail_`-ban és a `_forever_`-ben is a Proton Voice szól. Ez az
-  egyetlen kipróbált összeállítás.
+  az `apply`. Utána a `_forever_`-ben a chat felolvasása és a Combat Audio Alerts összes opciója a
+  Proton Voice-szal szól, és a `_retail_`-ban is ezzel szól. A classic változatokat nem próbáltuk. Ez
+  az egyetlen kipróbált összeállítás.
 - Az automatikus tesztek Python 3.8-on, Ubuntu 22.04-en, Debian 12-n, Fedorán, openSUSE Tumbleweeden és
   Archon futnak, kizárólag tesztprefixeken, valódi játék nélkül.
 

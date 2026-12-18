@@ -2,8 +2,8 @@
 
 **English** · [Magyar](README.hu.md)
 
-Good-quality text-to-speech for World of Warcraft on Linux. In-game, quest texts and chat can be read
-aloud by a natural Proton Voice instead of the robotic built-in voice.
+Good-quality text-to-speech for World of Warcraft on Linux. In-game, the combat audio alerts, the chat
+and the screen narrator speak with a natural Proton Voice instead of the robotic built-in voice.
 
 wow-tts-fix automates a tested manual guide ([English](docs/wow-tts-proton-setup-en.pdf),
 [Hungarian](docs/wow-tts-proton-setup-hu.pdf)). It checks what is already set up, backs up every file it
@@ -70,8 +70,12 @@ If you want to check the file you downloaded, compare this checksum with the one
 sha256sum wow-tts-fix.py
 ```
 
-After setting it up, in WoW go to **Options → Accessibility → Text to Speech** and choose
-*Proton Voice - English (United States) - libritts-r 14* (female) or *... libritts-r 3* (male).
+After setting it up, in WoW go to **Options → Accessibility → Audio Assist**. Choose
+*Proton Voice - English (United States) - libritts-r 14* (female) or *... libritts-r 3* (male) in:
+
+1. **Combat Audio Alerts → Combat Speaker Voice**: what most players use;
+2. **Chat Text to Speech** (*Configure Text to Speech*): reads the chat aloud;
+3. **Screen Narrator → Screen Narrator Voice**.
 
 ### Commands
 
@@ -165,8 +169,9 @@ prefixes.
 ## Tested environment
 
 - Tested by hand on CachyOS with Faugus Launcher 2.6.5, Proton-CachyOS and SapiFix v1.4.0 (December 2026):
-  in an existing Faugus prefix, the earlier manual setup was undone first, then `apply` ran; after it,
-  the Proton Voice speaks in WoW in both `_retail_` and `_forever_`. This is the only tested setup.
+  in an existing Faugus prefix, the earlier manual setup was undone first, then `apply` ran. After it,
+  in `_forever_` the chat reading and every Combat Audio Alerts option speak with the Proton Voice, and
+  `_retail_` speaks with it too. The classic flavors were not tried. This is the only tested setup.
 - The automated tests run on Python 3.8, Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed and Arch.
   They use test prefixes only, never a real game.
 

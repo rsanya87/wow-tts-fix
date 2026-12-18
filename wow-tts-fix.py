@@ -446,10 +446,16 @@ MSG: Dict[str, Tuple[str, str]] = {
                               "Napló: {log}"),
     "apply.undo_hint": ("To undo it: python3 wow-tts-fix.py undo", "Visszavonás: python3 wow-tts-fix.py undo"),
     "apply.after": ("The check after apply:", "Az ellenőrzés az apply után:"),
-    "apply.ingame": ("In WoW: Options -> Accessibility -> Text to Speech, choose \u201cProton Voice - English "
-                     "(United States) - libritts-r 14\u201d (female) or \u201c... libritts-r 3\u201d (male).",
-                     "A WoW-ban: Options -> Accessibility -> Text to Speech, és válaszd a „Proton Voice - English "
-                     "(United States) - libritts-r 14” (női) vagy „... libritts-r 3” (férfi) hangot."),
+    "apply.ingame": ("In WoW: Options -> Accessibility -> Audio Assist. Choose \u201cProton Voice - English (United "
+                     "States) - libritts-r 14\u201d (female) or \u201c... libritts-r 3\u201d (male) in:\n"
+                     "  - Combat Audio Alerts -> Combat Speaker Voice (what most players use)\n"
+                     "  - Chat Text to Speech (Configure Text to Speech): reads the chat aloud\n"
+                     "  - Screen Narrator -> Screen Narrator Voice",
+                     "A WoW-ban: Options -> Accessibility -> Audio Assist. A „Proton Voice - English (United States) - "
+                     "libritts-r 14” (női) vagy a „... libritts-r 3” (férfi) hangot itt választhatod:\n"
+                     "  - Combat Audio Alerts -> Combat Speaker Voice (a legtöbb játékos ezt használja)\n"
+                     "  - Chat Text to Speech (Configure Text to Speech): a chat felolvasása\n"
+                     "  - Screen Narrator -> Screen Narrator Voice"),
     # SapiFix download
     "sapifix.downloading": ("Downloading {url} ...", "Letöltés: {url} ..."),
     "sapifix.err.download": ("Could not download {url}: {err}", "Nem sikerült letölteni: {url}: {err}"),

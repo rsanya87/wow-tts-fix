@@ -704,3 +704,20 @@ def test_wizard_asks_to_close_the_game_only_when_there_is_something_to_do(world)
     assert code == 1 and "Close both completely" in out and "Wow.exe (PID 90)" in out
     assert "Everything is set up." not in out and world.snapshot() == before
 
+
+@pytest.mark.parametrize("lang,most", [("en", "what most players use"), ("hu", "a legtöbb játékos ezt használja")])
+def test_the_in_game_hint_names_audio_assist_in_order(monkeypatch, lang, most):
+    monkeypatch.setattr(wtf, "LANG", lang)
+    text = wtf.t("apply.ingame")
+    assert "Options -> Accessibility -> Audio Assist" in text and "Text to Speech," not in text
+    order = [text.index(x) for x in ("Combat Audio Alerts -> Combat Speaker Voice", "Chat Text to Speech (Configure "
+                                     "Text to Speech)", "Screen Narrator -> Screen Narrator Voice")]
+    assert order == sorted(order) and most in text
+    assert "libritts-r 14" in text and "libritts-r 3" in text and "Voice Chat" not in text
+
+
+def test_apply_ends_with_the_in_game_hint(world):
+    fresh_world(world)
+    code, out = apply(world, *FULL, "--sapifix-zip", str(world.zip_path))
+    assert code == 0 and out.rstrip().endswith("Screen Narrator -> Screen Narrator Voice")
+

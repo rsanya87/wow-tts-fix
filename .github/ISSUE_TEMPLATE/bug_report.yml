@@ -47,6 +47,6 @@ body:
     id: in-game
     attributes:
       label: In game
-      description: Which WoW flavor (retail, classic, ...), which voice is selected under Options → Accessibility → Text to Speech, and what do you hear?
+      description: Which WoW flavor (retail, classic, ...), which feature (Combat Audio Alerts, Chat Text to Speech, Screen Narrator under Options → Accessibility → Audio Assist), which voice is selected, and what do you hear?
     validations:
       required: false

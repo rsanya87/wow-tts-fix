@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-18
+
+### Added
+- `apply` (Faugus prefixes only for now): runs the check first; changes nothing while WoW, Battle.net, its
+  Agent or the prefix's wineserver runs; backs every file up under `~/.local/state/wow-tts-fix/backups/`
+  with a `manifest.json` (path, SHA256 before/after, operation), written after each step.
+  - Default SAPI voice: asks (female 14 / male 3 / keep) or `--voice female|male|keep`; only the
+    `DefaultDefaultTokenId` lines change, checked afterwards.
+  - `SET winePlatformTTS "1"` in every game folder found, keeping the file's line ends; without a
+    `Config.wtf` it asks to start the game once.
+  - SapiFix v1.4.0 from its pinned URL with zip and DLL SHA256 checks, only `sapifix.dll` read from the zip;
+    `--sapifix-zip FILE` for offline use, `--sapifix-version latest` with a warning; `osslsigncode verify`
+    when it is installed.
+  - `regsvr32 /s` through `proton run` with the guide's variables, a timeout and a process group of its own;
+    success = exit code 0 and the TreatAs keys in `system.reg` after `wineserver -k` for this prefix only.
+  - Optional voice test with the guide's VBS (asked, or `--voice-test` / `--no-voice-test`); the script is
+    deleted afterwards.
+  - Idempotent: a second run says everything is set up. `--dry-run` writes nothing. `--yes` for no
+    questions.
+- `undo`: replays the last (or `--session NAME`) apply backwards; files changed since the apply are asked
+  about, and if kept, only our own changes are reverted (the winePlatformTTS line, the
+  `DefaultDefaultTokenId` lines, `regsvr32 /u`). The state before the undo is backed up too.
+- Tests for apply, undo, dry-run, idempotency and the Proton runner (with a fake `proton` script).
+
+### Changed
+- The check's Proton, voices and registry logic is shared with apply/undo.
+
+## 0.1.0 - 2026-12-18
+
 ### Added
 - `PLAN.md`: the plan for the whole tool (check/apply/undo/report, launcher phases, test strategy), with the
   Faugus 2.6.5, umu-launcher 1.4.4, Proton and SapiFix v1.4.0 facts it is built on and where they come from.

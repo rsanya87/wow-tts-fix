@@ -12,15 +12,24 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
+import shutil
+import signal
+import subprocess
 import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # The only tested setup (see CLAUDE.md / PLAN.md).
 TESTED_FAUGUS_VERSION = "2.6.5"
@@ -82,8 +91,8 @@ MSG: Dict[str, Tuple[str, str]] = {
     "action": ("What to do", "Teendő"),
     "header": ("wow-tts-fix {v}: check (read only, changes nothing)",
                "wow-tts-fix {v}: ellenőrzés (csak olvas, semmit nem módosít)"),
-    "not_implemented": ("The '{cmd}' command is not implemented yet. Only 'check' works in this version.",
-                        "A(z) „{cmd}” parancs még nincs kész. Ebben a verzióban csak a „check” működik."),
+    "not_implemented": ("The '{cmd}' command is not implemented yet. Only check, apply and undo work in this version.",
+                        "A(z) „{cmd}” parancs még nincs kész. Ebben a verzióban a check, az apply és az undo működik."),
     "dry_run_only_apply": ("--dry-run only applies to apply and undo.",
                            "A --dry-run csak az apply és az undo mellett használható."),
     # Faugus
@@ -285,6 +294,192 @@ MSG: Dict[str, Tuple[str, str]] = {
     "summary.impossible": ("This method cannot work here: see above why.",
                            "Ez a módszer itt nem működhet: fent látod, miért."),
     "error.internal": ("Internal error: {err}", "Belső hiba: {err}"),
+    "yes_no": (" [y/N] ", " [i/N] "),
+    "yes_no_default_yes": (" [Y/n] ", " [I/n] "),
+    "choose": ("Choose (1-{n}, Enter = {d}): ", "Válassz (1-{n}, Enter = {d}): "),
+    # apply
+    "apply.header": ("wow-tts-fix {v}: apply", "wow-tts-fix {v}: beállítás (apply)"),
+    "apply.check_first": ("First the check (read only):", "Előbb az ellenőrzés (csak olvas):"),
+    "apply.many_targets": ("More than one Battle.net/WoW prefix was found. Say which one with --prefix:",
+                           "Több Battle.net/WoW prefixet is találtam. Add meg, melyiket: --prefix"),
+    "apply.pick_target": ("Which prefix should be set up?", "Melyik prefixet állítsam be?"),
+    "apply.blocked": ("Programs are running in this prefix, so nothing was changed.",
+                      "Ebben a prefixben programok futnak, ezért semmit nem módosítottam."),
+    "apply.blocked.do": ("Close WoW and Battle.net completely (also from the tray), wait a few seconds, then run "
+                         "this again.",
+                         "Zárd be teljesen a WoW-ot és a Battle.netet (a tálcáról is), várj pár másodpercet, majd "
+                         "futtasd újra."),
+    "apply.not_possible": ("This prefix cannot be set up this way: see the check above.",
+                           "Ez a prefix így nem állítható be: lásd fent az ellenőrzést."),
+    "apply.plan": ("To do:", "Teendők:"),
+    "apply.faugus_only": ("apply works only on Faugus prefixes for now (this one is not in Faugus). check works "
+                          "on any prefix.",
+                          "Az apply egyelőre csak Faugus-prefixen működik (ez nem Faugusban van). A check bármely "
+                          "prefixen fut."),
+    "apply.nothing": ("Everything is already set up: nothing to do.", "Minden be van már állítva: nincs teendő."),
+    "apply.plan.voice": ("default voice -> {tok} (system.reg, only the DefaultDefaultTokenId lines)",
+                         "alapértelmezett hang -> {tok} (system.reg, csak a DefaultDefaultTokenId sorok)"),
+    "apply.plan.tts": ("SET winePlatformTTS \"1\" in {p}", "SET winePlatformTTS \"1\" ide: {p}"),
+    "apply.plan.dll": ("copy SapiFix {v} sapifix.dll to {p}", "a SapiFix {v} sapifix.dll bemásolása ide: {p}"),
+    "apply.plan.dll_replace": ("  (replaces the sapifix.dll there now, SHA256 {h})",
+                               "  (lecseréli az ott lévő sapifix.dll-t, SHA256 {h})"),
+    "apply.plan.dll_src": ("  from: {src}", "  forrás: {src}"),
+    "apply.plan.register": ("register SapiFix: regsvr32 /s through proton run (at most {s} s)",
+                            "SapiFix regisztrálása: regsvr32 /s a proton run úton (legfeljebb {s} mp)"),
+    "apply.plan.backup": ("Every file is backed up first, under {p}", "Minden fájlról előbb mentés készül ide: {p}"),
+    "apply.src.download": ("download {url}", "letöltés: {url}"),
+    "apply.src.cache": ("already downloaded: {p}", "már letöltve: {p}"),
+    "apply.src.zip": ("local file {p}", "helyi fájl: {p}"),
+    "apply.src.latest": ("the latest release on GitHub (not tested)", "a GitHub legújabb kiadása (nem tesztelt)"),
+    "apply.note.tokens": ("The default voice is left as it is: there are no ProtonTTS voices in the prefix yet "
+                          "(see the check above).",
+                          "Az alapértelmezett hangot nem módosítom: még nincsenek ProtonTTS-hangok a prefixben "
+                          "(lásd fent)."),
+    "apply.note.token_missing": ("The default voice is left as it is: {tok} is not in the prefix.",
+                                 "Az alapértelmezett hangot nem módosítom: a {tok} nincs a prefixben."),
+    "apply.note.nofile": ("{f}: there is no WTF/Config.wtf yet. Start this WoW version once from Faugus, close it, "
+                          "then run apply again.",
+                          "{f}: még nincs WTF/Config.wtf. Indítsd el egyszer ezt a WoW-változatot a Faugusból, zárd "
+                          "be, majd futtasd újra az apply-t."),
+    "apply.note.no_wow": ("No WoW game folder was found: winePlatformTTS cannot be set yet.",
+                          "Nem találtam WoW-játékmappát: a winePlatformTTS még nem állítható be."),
+    "apply.note.voice_noninteractive": ("Default voice: unchanged (no --voice and no terminal to ask on).",
+                                        "Alapértelmezett hang: változatlan (nincs --voice, és nincs terminál a "
+                                        "kérdéshez)."),
+    "apply.voice_question": ("Which voice should be the default SAPI voice?",
+                             "Melyik hang legyen az alapértelmezett SAPI-hang?"),
+    "apply.voice.female": ("female (libritts-r 14), as in the tested setup", "női (libritts-r 14), mint a kipróbált "
+                                                                            "összeállításban"),
+    "apply.voice.male": ("male (libritts-r 3)", "férfi (libritts-r 3)"),
+    "apply.voice.keep": ("leave it as it is (now: {cur})", "maradjon, ahogy van (most: {cur})"),
+    "apply.dry_run": ("--dry-run: nothing was written.", "--dry-run: semmit nem írtam."),
+    "apply.confirm": ("Do these now?", "Végrehajtsam?"),
+    "apply.need_yes": ("There is no terminal to ask on: run it again with --yes to go ahead.",
+                       "Nincs terminál a kérdéshez: futtasd újra --yes kapcsolóval, ha mehet."),
+    "apply.cancelled": ("Cancelled: nothing was changed.", "Megszakítva: semmit nem módosítottam."),
+    "apply.backup_dir": ("Backups, manifest and logs: {p}", "Mentések, manifest és naplók: {p}"),
+    "apply.done.voice": ("Default voice set: {tok}", "Alapértelmezett hang beállítva: {tok}"),
+    "apply.done.tts": ("winePlatformTTS on: {p}", "winePlatformTTS bekapcsolva: {p}"),
+    "apply.done.dll": ("sapifix.dll copied: {p}", "sapifix.dll bemásolva: {p}"),
+    "apply.registering": ("Registering SapiFix (proton run regsvr32, at most {s} s) ...",
+                          "A SapiFix regisztrálása (proton run regsvr32, legfeljebb {s} mp) ..."),
+    "apply.done.register": ("SapiFix registered (exit code 0, the TreatAs keys are in system.reg).",
+                            "A SapiFix regisztrálva (0-s kilépési kód, a TreatAs kulcsok a system.reg-ben)."),
+    "apply.register_timeout_ok": ("proton run did not end within {s} s, but the TreatAs keys are in system.reg: "
+                                  "the registration is saved.",
+                                  "A proton run nem ért véget {s} mp alatt, de a TreatAs kulcsok a system.reg-ben "
+                                  "vannak: a regisztráció elmentődött."),
+    "apply.register_failed": ("Registering SapiFix failed (exit code {code}, TreatAs keys: {keys}). Log: {log}",
+                              "A SapiFix regisztrálása nem sikerült (kilépési kód: {code}, TreatAs kulcsok: {keys}). "
+                              "Napló: {log}"),
+    "apply.verify_failed": ("The check after writing failed: {what}", "Az írás utáni ellenőrzés nem sikerült: {what}"),
+    "apply.failed": ("Stopped: {err}", "Leálltam: {err}"),
+    "apply.failed.do": ("What was done so far is in the backup and can be undone: wow-tts-fix undo",
+                        "Ami eddig elkészült, az a mentésben van, és visszavonható: wow-tts-fix undo"),
+    "apply.wineserver_left": ("The prefix's wineserver did not stop: system.reg may not be written out yet.",
+                              "A prefix wineservere nem állt le: lehet, hogy a system.reg még nincs kiírva."),
+    "apply.voice_test_q": ("Play a short voice test now (the prefix's default voice, without WoW)?",
+                           "Lejátsszak most egy rövid hangtesztet (a prefix alapértelmezett hangján, WoW nélkül)?"),
+    "apply.voice_testing": ("Voice test: you should hear \u201cHello, this is the Proton Voice test.\u201d ...",
+                            "Hangteszt: ezt kell hallanod: „Hello, this is the Proton Voice test.” ..."),
+    "apply.voice_heard_q": ("Did you hear it?", "Hallottad?"),
+    "apply.voice_heard": ("The voice engine and the model work.", "A hangmotor és a modell működik."),
+    "apply.voice_not_heard": ("If it stayed silent: check the sound output and the Proton Voice Files. Log: {log}",
+                              "Ha néma maradt: ellenőrizd a hangkimenetet és a Proton Voice Files csomagot. "
+                              "Napló: {log}"),
+    "apply.undo_hint": ("To undo it: wow-tts-fix undo", "Visszavonás: wow-tts-fix undo"),
+    "apply.after": ("The check after apply:", "Az ellenőrzés az apply után:"),
+    "apply.ingame": ("In WoW: Options -> Accessibility -> Text to Speech, choose \u201cProton Voice - English "
+                     "(United States) - libritts-r 14\u201d (female) or \u201c... libritts-r 3\u201d (male).",
+                     "A WoW-ban: Options -> Accessibility -> Text to Speech, és válaszd a „Proton Voice - English "
+                     "(United States) - libritts-r 14” (női) vagy „... libritts-r 3” (férfi) hangot."),
+    # SapiFix download
+    "sapifix.downloading": ("Downloading {url} ...", "Letöltés: {url} ..."),
+    "sapifix.err.download": ("Could not download {url}: {err}", "Nem sikerült letölteni: {url}: {err}"),
+    "sapifix.err.download.do": ("Check the internet connection, or download the file in a browser and give it with "
+                                "--sapifix-zip FILE.",
+                                "Ellenőrizd az internetkapcsolatot, vagy töltsd le a fájlt böngészőben, és add meg: "
+                                "--sapifix-zip FÁJL."),
+    "sapifix.err.zip_hash": ("The zip is not the SapiFix v{v} release (its SHA256 is {h}): it is not used.",
+                             "A zip nem a SapiFix v{v} kiadása (SHA256: {h}): nem használom."),
+    "sapifix.err.dll_hash": ("The DLL is not the tested v{v} (its SHA256 is {h}): it is not used.",
+                             "A DLL nem a kipróbált v{v} (SHA256: {h}): nem használom."),
+    "sapifix.err.no_dll": ("There is no single sapifix.dll in the zip.", "A zipben nincs (egyetlen) sapifix.dll."),
+    "sapifix.err.bad_zip": ("Not a usable zip file: {err}", "Nem használható zip fájl: {err}"),
+    "sapifix.err.read": ("Could not read {p}: {err}", "Nem olvasható: {p}: {err}"),
+    "sapifix.err.version": ("--sapifix-version must be {v} or latest.", "A --sapifix-version értéke {v} vagy latest "
+                                                                        "lehet."),
+    "sapifix.err.api": ("Could not read the latest release from GitHub: {err}",
+                        "Nem sikerült lekérni a legújabb kiadást a GitHubról: {err}"),
+    "sapifix.err.no_asset": ("The latest release ({tag}) has no {a}.", "A legújabb kiadásban ({tag}) nincs {a}."),
+    "sapifix.latest_warn": ("SapiFix {tag} (latest) is not tested; the tested one is v{v}. Its SHA256 is not pinned: "
+                            "only what GitHub says about the zip is checked.",
+                            "A SapiFix {tag} (latest) nincs tesztelve; a kipróbált a v{v}. Az SHA256-ja nincs "
+                            "rögzítve: csak a zipnek a GitHub által közölt SHA256-ját ellenőrzöm."),
+    "sapifix.latest_is_pinned": ("The latest release is the tested v{v}: its pinned SHA256 is checked.",
+                                 "A legújabb kiadás a kipróbált v{v}: a rögzített SHA256-ot ellenőrzöm."),
+    "sapifix.latest_nodigest": ("GitHub gives no SHA256 for this file.", "A GitHub nem közöl SHA256-ot ehhez a "
+                                                                         "fájlhoz."),
+    "sapifix.verified": ("SapiFix v{v}: the zip's and the DLL's SHA256 match the pinned ones.",
+                         "SapiFix v{v}: a zip és a DLL SHA256-ja egyezik a rögzítettel."),
+    "sapifix.zip_ok": ("The zip's SHA256 matches what GitHub gives.", "A zip SHA256-ja egyezik a GitHub által "
+                                                                      "közölttel."),
+    "sapifix.sig_ok": ("Signature: valid (osslsigncode).", "Aláírás: érvényes (osslsigncode)."),
+    "sapifix.sig_bad": ("Signature: osslsigncode could not verify it: {msg}",
+                        "Aláírás: az osslsigncode nem tudta ellenőrizni: {msg}"),
+    "sapifix.sig_bad_pinned": ("The SHA256 is the pinned one, so it is used anyway.",
+                               "Az SHA256 a rögzített, ezért így is használom."),
+    "sapifix.sig_bad_latest": ("Without a pinned SHA256 an unverified DLL is not used.",
+                               "Rögzített SHA256 nélkül ellenőrizetlen DLL-t nem használok."),
+    "sapifix.sig_none": ("osslsigncode is not installed: the signature was not checked (the SHA256 is pinned).",
+                         "Az osslsigncode nincs telepítve: az aláírást nem ellenőriztem (az SHA256 rögzített)."),
+    "sapifix.sig_none_latest": ("osslsigncode is not installed: neither a pinned SHA256 nor the signature can be "
+                                "checked for this build.",
+                                "Az osslsigncode nincs telepítve: ennél a buildnél sem rögzített SHA256, sem aláírás "
+                                "nem ellenőrizhető."),
+    # undo
+    "undo.header": ("wow-tts-fix {v}: undo", "wow-tts-fix {v}: visszavonás (undo)"),
+    "undo.none": ("There is nothing to undo (no apply backup in {p}).",
+                  "Nincs mit visszavonni (nincs apply-mentés itt: {p})."),
+    "undo.no_session": ("No such backup: {s}", "Nincs ilyen mentés: {s}"),
+    "undo.bad_manifest": ("The manifest cannot be read: {p}: {err}", "A manifest nem olvasható: {p}: {err}"),
+    "undo.already": ("This apply was already undone ({when}).", "Ezt az apply-t már visszavontad ({when})."),
+    "undo.session": ("Undoing the apply of {when}: {p}", "A(z) {when} apply visszavonása: {p}"),
+    "undo.prefix": ("Prefix: {p}", "Prefix: {p}"),
+    "undo.changed_q": ("{p} has changed since the apply. Restore its backup anyway (what changed since then is "
+                       "lost)?",
+                       "A(z) {p} megváltozott az apply óta. Visszaállítsam mégis a mentésből (az azóta történt "
+                       "változások elvesznek)?"),
+    "undo.changed_missing": ("{p} is gone since the apply.", "A(z) {p} eltűnt az apply óta."),
+    "undo.plan.restore": ("restore {p} from the backup", "{p} visszaállítása a mentésből"),
+    "undo.plan.delete": ("delete {p}", "{p} törlése"),
+    "undo.plan.unregister": ("unregister SapiFix (regsvr32 /u through proton run), keeping the rest of the "
+                             "registry", "a SapiFix regisztrációjának törlése (regsvr32 /u a proton run úton), a "
+                                         "registry többi része marad"),
+    "undo.plan.line": ("put winePlatformTTS back as it was in {p} (only that line)",
+                       "a winePlatformTTS sor visszaállítása itt: {p} (csak az a sor)"),
+    "undo.plan.voice": ("put the default voice back in {p} (only the DefaultDefaultTokenId lines)",
+                        "az alapértelmezett hang visszaállítása itt: {p} (csak a DefaultDefaultTokenId sorok)"),
+    "undo.plan.keep": ("keep {p} as it is now", "{p} marad, ahogy most van"),
+    "undo.plan.nothing_registered": ("SapiFix is not registered any more: nothing to unregister.",
+                                     "A SapiFix már nincs regisztrálva: nincs mit törölni."),
+    "undo.confirm": ("Undo these?", "Visszavonjam ezeket?"),
+    "undo.done": ("Undone. The state before the undo is saved in {p}",
+                  "Visszavonva. A visszavonás előtti állapot mentése: {p}"),
+    "undo.partial": ("Undone in part: see above.", "Részben vontam vissza: lásd fent."),
+    "undo.restored": ("Restored: {p}", "Visszaállítva: {p}"),
+    "undo.deleted": ("Deleted: {p}", "Törölve: {p}"),
+    "undo.kept": ("Kept: {p}", "Megtartva: {p}"),
+    "undo.reverted": ("Put back: {p}", "Visszaállítva (csak a módosított sor): {p}"),
+    "undo.unregistering": ("Unregistering SapiFix (proton run regsvr32 /u, at most {s} s) ...",
+                           "A SapiFix regisztrációjának törlése (proton run regsvr32 /u, legfeljebb {s} mp) ..."),
+    "undo.unregistered": ("SapiFix unregistered.", "A SapiFix regisztrációja törölve."),
+    "undo.unreg_failed": ("Unregistering SapiFix failed (exit code {code}). Log: {log}",
+                          "A SapiFix regisztrációjának törlése nem sikerült (kilépési kód: {code}). Napló: {log}"),
+    "undo.no_proton": ("Cannot unregister SapiFix: the Proton the apply used is gone ({p}).",
+                       "A SapiFix regisztrációja nem törölhető: az apply által használt Proton már nincs meg ({p})."),
+    "undo.dll_needed": ("Cannot unregister SapiFix: sapifix.dll is gone, so it is kept registered.",
+                        "A SapiFix regisztrációja nem törölhető: a sapifix.dll eltűnt."),
 }
 
 
@@ -1222,35 +1417,54 @@ def check_prefix(env: Env, layout: PrefixLayout) -> Step:
     return Step(OK, title, details)
 
 
+@dataclass
+class ProtonLocation:
+    path: Optional[Path]
+    source: str = ""
+    problem: Optional[str] = None  # not_proton_runner | runner_missing | unknown
+    runner: str = ""
+    searched: List[Path] = field(default_factory=list)
+
+
+def locate_proton(env: Env, target: Target, layout: PrefixLayout, manual_proton: Optional[Path]) -> ProtonLocation:
+    """The Proton for a prefix: --proton, else the Faugus runner, else the one in config_info."""
+    if manual_proton is not None:
+        return ProtonLocation(manual_proton, t("proton.src.arg"))
+    if target.entry is not None and target.faugus is not None:
+        res = resolve_faugus_runner(env, target.faugus, str(target.entry.get("runner", "")))
+        if res.not_proton:
+            return ProtonLocation(None, res.shown, "not_proton_runner", res.runner)
+        if res.path is None:
+            return ProtonLocation(None, res.shown, "runner_missing", res.runner or UMU_DEFAULT_PROTON, res.searched)
+        return ProtonLocation(res.path, res.shown, runner=res.runner)
+    if layout.compat_data is not None:
+        path = proton_from_config_info(layout.compat_data)
+        if path is not None:
+            return ProtonLocation(path, t("proton.src.config_info"))
+    return ProtonLocation(None, "", "unknown")
+
+
 def check_proton(env: Env, target: Target, layout: PrefixLayout, manual_proton: Optional[Path],
                  all_protons: List[ProtonInfo]) -> Step:
     title = t("proton.title")
     capable = [p for p in all_protons if p.tts_capable]
     capable_line = (t("proton.capable_list", l=", ".join(env.tilde(p.path) for p in capable))
                     if capable else t("proton.capable_none"))
-    path: Optional[Path] = None
-    source = ""
-    if manual_proton is not None:
-        path, source = manual_proton, t("proton.src.arg")
-    elif target.entry is not None and target.faugus is not None:
-        res = resolve_faugus_runner(env, target.faugus, str(target.entry.get("runner", "")))
-        if res.not_proton:
-            return Step(IMPOSSIBLE, title, [t("proton.runner_not_proton", r=res.runner), capable_line],
-                        t("proton.need", t=TESTED_PROTON))
-        if res.path is None:
-            where = ", ".join(env.tilde(p) for p in res.searched)
-            return Step(MISSING, title, [t("proton.runner_missing", r=res.runner or UMU_DEFAULT_PROTON, where=where),
-                                         capable_line], t("proton.runner_missing.do"))
-        path, source = res.path, res.shown
-    elif layout.compat_data is not None:
-        path = proton_from_config_info(layout.compat_data)
-        source = t("proton.src.config_info")
-    if path is None:
+    loc = locate_proton(env, target, layout, manual_proton)
+    if loc.problem == "not_proton_runner":
+        return Step(IMPOSSIBLE, title, [t("proton.runner_not_proton", r=loc.runner), capable_line],
+                    t("proton.need", t=TESTED_PROTON))
+    if loc.problem == "runner_missing":
+        where = ", ".join(env.tilde(p) for p in loc.searched)
+        return Step(MISSING, title, [t("proton.runner_missing", r=loc.runner, where=where), capable_line],
+                    t("proton.runner_missing.do"))
+    if loc.path is None:
         return Step(MISSING, title, [t("proton.unknown"), capable_line], t("proton.unknown.do"))
-    info = inspect_proton(path)
+    info = inspect_proton(loc.path)
     if info is None:
-        return Step(MISSING, title, [t("proton.not_proton", p=env.tilde(path)), capable_line], t("proton.unknown.do"))
-    details = [t("proton.found", name=info.name, ver=info.version or "?"), env.tilde(info.path), source]
+        return Step(MISSING, title, [t("proton.not_proton", p=env.tilde(loc.path)), capable_line],
+                    t("proton.unknown.do"))
+    details = [t("proton.found", name=info.name, ver=info.version or "?"), env.tilde(info.path), loc.source]
     if not info.tts_capable:
         details.insert(0, t("proton.no_tts", p=env.tilde(info.path)))
         details.append(capable_line)
@@ -1262,15 +1476,18 @@ def check_proton(env: Env, target: Target, layout: PrefixLayout, manual_proton: 
     return Step(OK, title, details)
 
 
+def locate_voices(target: Target, faugus: List[FaugusInstall], manual_voices: Optional[Path]) -> Optional[Path]:
+    if manual_voices is not None:
+        return manual_voices
+    if target.faugus is not None:
+        return target.faugus.voices_dir
+    return faugus[0].voices_dir if faugus else None
+
+
 def check_voices(env: Env, target: Target, faugus: List[FaugusInstall], manual_voices: Optional[Path]) -> Step:
     title = t("voices.title")
-    if manual_voices is not None:
-        vdir = manual_voices
-    elif target.faugus is not None:
-        vdir = target.faugus.voices_dir
-    elif faugus:
-        vdir = faugus[0].voices_dir
-    else:
+    vdir = locate_voices(target, faugus, manual_voices)
+    if vdir is None:
         return Step(MISSING, title, [t("voices.unknown")], t("voices.missing.do"))
     missing = [f for f in VOICE_FILES if not (vdir / f).is_file()]
     if missing:
@@ -1282,18 +1499,36 @@ def check_voices(env: Env, target: Target, faugus: List[FaugusInstall], manual_v
     return Step(OK, title, details)
 
 
-def check_tokens(reg: Registry) -> Step:
-    title = t("tokens.title")
+def proton_token_names(reg: Registry) -> List[str]:
     tokens = set()
     for key in VOICES_KEYS:
         for name in reg.subkey_names(key + r"\Tokens"):
             if name.lower().startswith(TOKEN_PREFIX.lower()):
                 tokens.add(name)
+    return sorted(tokens, key=lambda s: (len(s), s))
+
+
+def has_token(reg: Registry, token: str) -> bool:
+    return token.lower() in {x.lower() for x in proton_token_names(reg)}
+
+
+def default_voice_tokens(reg: Registry) -> List[Tuple[str, Optional[str]]]:
+    """(key, token) for each SAPI voices key that exists: the token DefaultDefaultTokenId names."""
+    values = []
+    for key in VOICES_KEYS:
+        if reg.has_key(key):
+            v = reg.value(key, "DefaultDefaultTokenId")
+            values.append((key, v.rsplit("\\", 1)[-1] if v else None))
+    return values
+
+
+def check_tokens(reg: Registry) -> Step:
+    title = t("tokens.title")
+    tokens = proton_token_names(reg)
     if not tokens:
         return Step(MISSING, title, [t("tokens.none")], t("tokens.none.do"))
-    details = [t("tokens.list", l=", ".join(sorted(tokens, key=lambda s: (len(s), s))))]
-    low = {x.lower() for x in tokens}
-    missing = [x for x in (TOKEN_MALE, TOKEN_FEMALE) if x.lower() not in low]
+    details = [t("tokens.list", l=", ".join(tokens))]
+    missing = [x for x in (TOKEN_MALE, TOKEN_FEMALE) if not has_token(reg, x)]
     if missing:
         details.append(t("tokens.partial", a=TOKEN_MALE, b=TOKEN_FEMALE, m=", ".join(missing)))
         return Step(MISSING, title, details, t("tokens.none.do"))
@@ -1302,11 +1537,7 @@ def check_tokens(reg: Registry) -> Step:
 
 def check_default_voice(reg: Registry) -> Step:
     title = t("default.title")
-    values = []
-    for key in VOICES_KEYS:
-        if reg.has_key(key):
-            v = reg.value(key, "DefaultDefaultTokenId")
-            values.append((key, v.rsplit("\\", 1)[-1] if v else None))
+    values = default_voice_tokens(reg)
     details = [t("default.line", key=k, tok=tok or t("default.unset")) for k, tok in values]
     toks = {(tok or "").lower() for _, tok in values}
     if values and toks == {TOKEN_FEMALE.lower()}:
@@ -1346,6 +1577,40 @@ def check_wow(env: Env, layout: PrefixLayout, reg: Optional[Registry]) -> List[S
     return steps
 
 
+@dataclass
+class RegRow:
+    name: str
+    clsid: str
+    treat: Optional[str]
+    server: Optional[str]
+    points_at_sapifix: bool
+    file_ok: bool
+
+    @property
+    def ok(self) -> bool:
+        return self.points_at_sapifix and self.file_ok
+
+
+def sapifix_registration(reg: Registry, wineprefix: Path) -> List[RegRow]:
+    """SpVoice and SpStream: TreatAs -> a CLSID whose InprocServer32 is sapifix.dll (regsvr32 sapifix.dll)."""
+    rows = []
+    for name, clsid in (("SpVoice", CLSID_SPVOICE), ("SpStream", CLSID_SPSTREAM)):
+        treat = reg.value(r"Software\Classes\CLSID\%s\TreatAs" % clsid)
+        server = reg.value(r"Software\Classes\CLSID\%s\InprocServer32" % treat) if treat else None
+        points = bool(server and server.lower().replace("/", "\\").endswith("\\sapifix.dll"))
+        target = win_to_linux(wineprefix, server) if points and server else None
+        rows.append(RegRow(name, clsid, treat, server, points, bool(target is not None and target.is_file())))
+    return rows
+
+
+def sapifix_registered(reg: Registry, wineprefix: Path) -> bool:
+    return all(r.ok for r in sapifix_registration(reg, wineprefix))
+
+
+def sapifix_any_registration(reg: Registry, wineprefix: Path) -> bool:
+    return any(r.points_at_sapifix for r in sapifix_registration(reg, wineprefix))
+
+
 def check_sapifix(env: Env, layout: PrefixLayout, reg: Registry) -> List[Step]:
     wp = layout.wineprefix
     assert wp is not None
@@ -1363,17 +1628,13 @@ def check_sapifix(env: Env, layout: PrefixLayout, reg: Registry) -> List[Step]:
 
     details = []
     good = 0
-    for name, clsid in (("SpVoice", CLSID_SPVOICE), ("SpStream", CLSID_SPSTREAM)):
-        treat = reg.value(r"Software\Classes\CLSID\%s\TreatAs" % clsid)
-        server = reg.value(r"Software\Classes\CLSID\%s\InprocServer32" % treat) if treat else None
-        details.append(t("sapifix.reg_line", name=name, clsid=clsid, treat=treat or t("none"),
-                         server=server or t("none")))
-        if server and server.lower().replace("/", "\\").endswith("\\sapifix.dll"):
+    for row in sapifix_registration(reg, wp):
+        details.append(t("sapifix.reg_line", name=row.name, clsid=row.clsid, treat=row.treat or t("none"),
+                         server=row.server or t("none")))
+        if row.points_at_sapifix and not row.file_ok:
+            details.append(t("sapifix.reg_nofile", p=row.server))
+        if row.ok:
             good += 1
-            target = win_to_linux(wp, server)
-            if target is None or not target.is_file():
-                details.append(t("sapifix.reg_nofile", p=server))
-                good -= 1
     if good == 2:
         reg_step = Step(OK, t("sapifix.reg_title"), details)
     else:
@@ -1459,6 +1720,1079 @@ def run_check(env: Env, args: argparse.Namespace, out: Printer) -> int:
     return worst
 
 
+# --------------------------------------------------------------------------- apply / undo: building blocks
+
+REG_FILES = ("system.reg", "user.reg", "userdef.reg")
+REGSVR32_WIN = r"C:\windows\system32\regsvr32.exe"
+CSCRIPT_WIN = r"C:\windows\system32\cscript.exe"
+REGSVR32_TIMEOUT = 60
+VOICE_TEST_TIMEOUT = 30
+VOICE_TEST_FILE = "wow-tts-fix-voice-test.vbs"
+# The guide's test script (docs/wow-tts-proton-setup-hu.pdf, "Ellenőrző teszt játék nélkül").
+VOICE_TEST_VBS = 'Set voice = CreateObject("SAPI.SpVoice")\r\nvoice.Speak "Hello, this is the Proton Voice test.", 16\r\n'
+SAPIFIX_API_LATEST = "https://api.github.com/repos/androosio/quest-to-speech-engine/releases/latest"
+SAPIFIX_ASSET = "QuestToSpeechVoices-Linux.zip"
+MAX_DOWNLOAD = 64 << 20
+PLATFORM_TTS_LINE = 'SET winePlatformTTS "1"'
+VOICE_CHOICES = {"female": TOKEN_FEMALE, "male": TOKEN_MALE}
+
+
+class ApplyError(Exception):
+    """A clear, translated reason to stop."""
+
+    def __init__(self, message: str, action: Optional[str] = None):
+        super().__init__(message)
+        self.action = action
+
+
+def sha256_or_none(path: Path) -> Optional[str]:
+    return sha256_file(path) if path.is_file() else None
+
+
+def read_latin1(path: Path) -> str:
+    """A text file's exact bytes as a str (latin-1 maps every byte), so writing it back changes nothing else."""
+    with open(str(path), "rb") as f:
+        return f.read().decode("latin-1")
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    tmp = path.with_name("." + path.name + ".wow-tts-fix.tmp")
+    with open(str(tmp), "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    if path.exists():
+        shutil.copymode(str(path), str(tmp))
+    os.replace(str(tmp), str(path))
+
+
+def _reg_escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def set_default_voice_text(text: str, tokens: Dict[str, Optional[str]]) -> Tuple[str, Dict[str, Optional[str]]]:
+    """system.reg with DefaultDefaultTokenId set in the given keys; nothing else is touched.
+
+    tokens: key -> token name (None: remove the value, to undo an insert). Like the guide's
+    sed, only the token at the end of the existing value is replaced. Returns the new text
+    and, per key (as spelled in the file), the token it named before (None: no value).
+    """
+    want = {k.lower(): v for k, v in tokens.items()}
+    lines = text.splitlines(keepends=True)
+    nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    out: List[str] = []
+    before: Dict[str, Optional[str]] = {}
+    state = {"key": None, "name": None, "start": 0, "seen": False}
+
+    def finish() -> None:
+        key = state["key"]
+        if key in want and not state["seen"] and want[key] is not None:
+            pos = len(out)
+            while pos > state["start"] and out[pos - 1].strip() == "":
+                pos -= 1
+            value = "HKEY_LOCAL_MACHINE\\%s\\Tokens\\%s" % (state["name"], want[key])
+            out.insert(pos, '"DefaultDefaultTokenId"="%s"%s' % (_reg_escape(value), nl))
+            before[state["name"]] = None
+
+    for line in lines:
+        body = line.rstrip("\r\n")
+        if body.startswith("["):
+            finish()
+            end = body.rfind("]")
+            name = _reg_unescape(body[1:end]) if end > 0 else None
+            state.update(key=name.lower() if name else None, name=name, start=len(out) + 1, seen=False)
+            out.append(line)
+            continue
+        key = state["key"]
+        prefix = '"DefaultDefaultTokenId"='
+        if key in want and body.lower().startswith(prefix.lower()):
+            value, _ = _reg_quoted(body, len(prefix))
+            state["seen"] = True
+            before[state["name"]] = value.rsplit("\\", 1)[-1] if value else None
+            token = want[key]
+            if token is None:
+                continue
+            if value and "\\tokens\\" in value.lower():
+                new_value = value.rsplit("\\", 1)[0] + "\\" + token
+            else:
+                new_value = "HKEY_LOCAL_MACHINE\\%s\\Tokens\\%s" % (state["name"], token)
+            out.append(body[:len(prefix)] + '"%s"' % _reg_escape(new_value) + line[len(body):])
+            continue
+        out.append(line)
+    finish()
+    return "".join(out), before
+
+
+def set_platform_tts_text(text: str, restore: Optional[Tuple[bool, Optional[str]]] = None) -> Tuple[str, Optional[str]]:
+    """Config.wtf with SET winePlatformTTS "1", keeping the file's own line ends.
+
+    The first winePlatformTTS line is replaced (any later ones dropped), or the line is
+    added at the end. restore=(True, line) puts the line back as it was instead (None:
+    remove it). Returns the new text and the line it replaced (None: there was none).
+    """
+    lines = text.splitlines(keepends=True)
+    nl = "\r\n" if "\r\n" in text else "\n"
+    out: List[str] = []
+    found: Optional[str] = None
+    replaced = False
+    for line in lines:
+        body = line.rstrip("\r\n")
+        if re.match(r"^\s*SET\s+winePlatformTTS\b", body, re.IGNORECASE):
+            if not replaced:
+                replaced = True
+                found = body
+                new = restore[1] if restore else PLATFORM_TTS_LINE
+                if new is not None:
+                    out.append(new + line[len(body):])
+            continue
+        out.append(line)
+    if not replaced and not restore:
+        if out and not out[-1].endswith(("\n", "\r")):
+            out[-1] += nl
+        out.append(PLATFORM_TTS_LINE + nl)
+    return "".join(out), found
+
+
+def sapifix_dll_target(wineprefix: Path) -> Path:
+    """Where C:\\Program Files\\SapiFix\\sapifix.dll is, or would be created."""
+    drive_c = wineprefix / "drive_c"
+    pf = ci_child(drive_c, "Program Files") or drive_c / "Program Files"
+    folder = ci_child(pf, "SapiFix") or pf / "SapiFix"
+    return ci_child(folder, "sapifix.dll") or folder / "sapifix.dll"
+
+
+def backups_root(env: Env) -> Path:
+    return env.xdg("XDG_STATE_HOME", ".local/state") / "wow-tts-fix" / "backups"
+
+
+class BackupSession:
+    """One apply (or undo): the backed-up files and manifest.json, written after every step."""
+
+    def __init__(self, env: Env, kind: str, info: Dict[str, object]):
+        root = backups_root(env)
+        root.mkdir(parents=True, exist_ok=True)
+        os.chmod(str(root), 0o700)
+        stamp = time.strftime("%Y%m%d-%H%M%S") + ("-undo" if kind == "undo" else "")
+        name, n = stamp, 1
+        while (root / name).exists():
+            n += 1
+            name = "%s-%d" % (stamp, n)
+        self.dir = root / name
+        (self.dir / "files").mkdir(parents=True)
+        self.count = 0
+        self.manifest: Dict[str, object] = {
+            "format": 1, "tool": "wow-tts-fix", "version": VERSION, "kind": kind,
+            "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "undone": None, "steps": [],
+        }
+        self.manifest.update(info)
+        self.save()
+
+    def backup(self, path: Path) -> Dict[str, Optional[str]]:
+        """Copy a file into the session before it is changed: its manifest record."""
+        rec: Dict[str, Optional[str]] = {"path": str(path), "backup": None, "sha256_before": None,
+                                         "sha256_after": None}
+        if path.is_file():
+            self.count += 1
+            rel = "files/%02d-%s" % (self.count, path.name)
+            shutil.copy2(str(path), str(self.dir / rel))
+            rec["backup"] = rel
+            rec["sha256_before"] = sha256_file(path)
+        return rec
+
+    def add(self, step: Dict[str, object]) -> None:
+        for rec in step.get("files", []):  # type: ignore[union-attr]
+            if rec.get("sha256_after") is None:
+                rec["sha256_after"] = sha256_or_none(Path(rec["path"]))
+        self.manifest["steps"].append(step)  # type: ignore[union-attr]
+        self.save()
+
+    def save(self) -> None:
+        atomic_write(self.dir / "manifest.json",
+                     (json.dumps(self.manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+class Prompter:
+    def __init__(self, interactive: bool, assume_yes: bool = False, input_fn=input, out=None):
+        self.interactive = interactive
+        self.assume_yes = assume_yes
+        self.input_fn = input_fn
+        self.out = out or sys.stdout
+
+    def _ask(self, prompt: str) -> Optional[str]:
+        try:
+            return self.input_fn(prompt).strip().lower()
+        except EOFError:
+            return None
+
+    def confirm(self, question: str, default: bool = False) -> bool:
+        if not self.interactive:
+            return default
+        ans = self._ask(question + t("yes_no_default_yes" if default else "yes_no"))
+        if not ans:
+            return default
+        return ans in ("y", "yes", "i", "igen")
+
+    def choose(self, question: str, options: Sequence[Tuple[str, str]], default: str) -> str:
+        if not self.interactive:
+            return default
+        print(question, file=self.out)
+        for i, (_, label) in enumerate(options, 1):
+            print("  %d) %s" % (i, label), file=self.out)
+        d = [v for v, _ in options].index(default) + 1
+        while True:
+            ans = self._ask(t("choose", n=len(options), d=d))
+            if not ans:
+                return default
+            if ans.isdigit() and 1 <= int(ans) <= len(options):
+                return options[int(ans) - 1][0]
+
+
+@dataclass
+class RunResult:
+    code: Optional[int]  # None: timed out
+    timed_out: bool
+    server_stopped: bool
+
+
+class ProtonRunner:
+    """Runs a Windows program in the prefix the guide's way: `proton run` with its variables.
+
+    Each run is in a process group of its own. Afterwards the prefix's wineserver is told to
+    stop (wineserver -k, with WINEPREFIX set to this prefix only): Wine's SIGINT handler then
+    ends the prefix's processes, writes the registry out and exits. Anything left in our own
+    process group is then ended; no other process is touched.
+    """
+
+    def __init__(self, env: Env, proton: ProtonInfo, layout: PrefixLayout, voices: Optional[Path]):
+        self.env = env
+        self.proton = proton
+        self.layout = layout
+        self.voices = voices
+
+    def steam_dir(self) -> Path:
+        native = self.env.home / ".local/share/Steam"
+        if native.is_dir():
+            return native
+        roots = steam_roots(self.env)
+        return roots[0] if roots else native
+
+    def environ(self) -> Dict[str, str]:
+        e = dict(self.env.environ)
+        for k in ("WINEPREFIX", "WINESERVER", "WINELOADER", "WINE"):
+            e.pop(k, None)
+        assert self.layout.compat_data is not None
+        e["STEAM_COMPAT_DATA_PATH"] = str(self.layout.compat_data)
+        e["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(self.steam_dir())
+        if self.voices is not None:
+            e["PROTON_VOICE_FILES"] = str(self.voices)
+        return e
+
+    def wineserver(self) -> Optional[Path]:
+        for sub in ("files", "dist"):
+            p = self.proton.path / sub / "bin" / "wineserver"
+            if p.is_file():
+                return p
+        return None
+
+    def run(self, win_args: Sequence[str], timeout: int, log_path: Path) -> RunResult:
+        cmd = [str(self.proton.path / "proton"), "run"] + list(win_args)
+        with open(str(log_path), "ab") as log:
+            log.write(("$ %s\n" % " ".join(cmd)).encode("utf-8"))
+            log.flush()
+            proc = subprocess.Popen(cmd, env=self.environ(), stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT, start_new_session=True,
+                                    cwd=str(self.layout.compat_data))
+            try:
+                code: Optional[int] = proc.wait(timeout=timeout)
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                code, timed_out = None, True
+            except KeyboardInterrupt:
+                # Our group is in a session of its own, so Ctrl+C did not reach it: end it here.
+                self.stop_prefix(log)
+                self._end_group(proc.pid)
+                raise
+            stopped = self.stop_prefix(log)
+            if timed_out:
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+            self._end_group(proc.pid)
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        return RunResult(code, timed_out, stopped)
+
+    def stop_prefix(self, log=None) -> bool:
+        ws = self.wineserver()
+        assert self.layout.wineprefix is not None
+        if ws is not None:
+            e = self.environ()
+            e["WINEPREFIX"] = str(self.layout.wineprefix)
+            try:
+                subprocess.run([str(ws), "-k"], env=e, stdin=subprocess.DEVNULL, stdout=log or subprocess.DEVNULL,
+                               stderr=subprocess.STDOUT, timeout=30)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if not any(h.name == "wineserver" for h in scan_processes(self.env, self.layout)):
+                return True
+            time.sleep(0.5)
+        return False
+
+    @staticmethod
+    def _end_group(pgid: int) -> None:
+        for sig, wait in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 2.0)):
+            try:
+                os.killpg(pgid, sig)
+            except (ProcessLookupError, PermissionError):
+                return
+            deadline = time.time() + wait
+            while time.time() < deadline:
+                try:
+                    os.killpg(pgid, 0)
+                except (ProcessLookupError, PermissionError):
+                    return
+                time.sleep(0.2)
+
+
+# --------------------------------------------------------------------------- SapiFix package
+
+
+@dataclass
+class SapifixSource:
+    version: str  # e.g. "1.4.0" or a tag
+    pinned: bool
+    url: Optional[str]
+    zip_sha256: Optional[str]
+    dll_sha256: Optional[str]
+    local_zip: Optional[Path]
+    notes: List[str] = field(default_factory=list)
+
+
+def fetch_url(url: str, accept: Optional[str] = None) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "wow-tts-fix/" + VERSION})
+    if accept:
+        req.add_header("Accept", accept)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = resp.read(MAX_DOWNLOAD + 1)
+    if len(data) > MAX_DOWNLOAD:
+        raise ValueError("too large")
+    return data
+
+
+def sapifix_cache(env: Env, version: str) -> Path:
+    return env.xdg("XDG_CACHE_HOME", ".cache") / "wow-tts-fix" / ("QuestToSpeechVoices-Linux-v%s.zip" % version)
+
+
+def resolve_sapifix_source(env: Env, version_arg: str, local_zip: Optional[Path], fetch=fetch_url) -> SapifixSource:
+    want = (version_arg or SAPIFIX_VERSION).strip().lower().lstrip("v")
+    if want == SAPIFIX_VERSION:
+        return SapifixSource(SAPIFIX_VERSION, True, SAPIFIX_ZIP_URL, SAPIFIX_ZIP_SHA256, SAPIFIX_DLL_SHA256, local_zip)
+    if want != "latest":
+        raise ApplyError(t("sapifix.err.version", v=SAPIFIX_VERSION))
+    if local_zip is not None:
+        src = SapifixSource("latest", False, None, None, None, local_zip)
+        src.notes.append(t("sapifix.latest_warn", tag="latest", v=SAPIFIX_VERSION))
+        return src
+    try:
+        info = json.loads(fetch(SAPIFIX_API_LATEST, "application/vnd.github+json").decode("utf-8"))
+        tag = str(info["tag_name"])
+        assets = info.get("assets", [])
+    except (OSError, ValueError, KeyError, urllib.error.URLError) as e:
+        raise ApplyError(t("sapifix.err.api", err=e), t("sapifix.err.download.do"))
+    if tag.lstrip("v") == SAPIFIX_VERSION:
+        src = SapifixSource(SAPIFIX_VERSION, True, SAPIFIX_ZIP_URL, SAPIFIX_ZIP_SHA256, SAPIFIX_DLL_SHA256, None)
+        src.notes.append(t("sapifix.latest_is_pinned", v=SAPIFIX_VERSION))
+        return src
+    asset = next((a for a in assets if a.get("name") == SAPIFIX_ASSET), None)
+    if asset is None:
+        raise ApplyError(t("sapifix.err.no_asset", tag=tag, a=SAPIFIX_ASSET))
+    digest = str(asset.get("digest") or "")
+    src = SapifixSource(tag, False, str(asset["browser_download_url"]),
+                        digest[len("sha256:"):] if digest.startswith("sha256:") else None, None, None)
+    src.notes.append(t("sapifix.latest_warn", tag=tag, v=SAPIFIX_VERSION))
+    if src.zip_sha256 is None:
+        src.notes.append(t("sapifix.latest_nodigest"))
+    return src
+
+
+def describe_sapifix_source(env: Env, src: SapifixSource) -> str:
+    if src.local_zip is not None:
+        return t("apply.src.zip", p=env.tilde(src.local_zip))
+    cache = sapifix_cache(env, src.version)
+    if src.pinned and cache.is_file():
+        return t("apply.src.cache", p=env.tilde(cache))
+    return t("apply.src.download", url=src.url)
+
+
+def extract_sapifix_dll(data: bytes) -> bytes:
+    """Only sapifix.dll is read from the zip; nothing else in it is unpacked (install.sh is never run)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            hits = [i for i in z.infolist() if not i.is_dir() and i.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                    .lower() == "sapifix.dll"]
+            if len(hits) != 1 or hits[0].file_size > (16 << 20):
+                raise ApplyError(t("sapifix.err.no_dll"))
+            return z.read(hits[0])
+    except zipfile.BadZipFile as e:
+        raise ApplyError(t("sapifix.err.bad_zip", err=e))
+
+
+def verify_signature(dll: bytes, work_dir: Path) -> Tuple[Optional[bool], str]:
+    """(True/False, message) from `osslsigncode verify`, or (None, "") when it is not installed."""
+    tool = shutil.which("osslsigncode")
+    if tool is None:
+        return None, ""
+    path = work_dir / "sapifix-verify.dll"
+    path.write_bytes(dll)
+    try:
+        res = subprocess.run([tool, "verify", "-in", str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, timeout=60)
+        text = res.stdout.decode("utf-8", "replace").strip().splitlines()
+        return res.returncode == 0, (text[-1] if text else "exit %d" % res.returncode)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def obtain_sapifix(env: Env, src: SapifixSource, out: "Printer", work_dir: Path, fetch=fetch_url) -> bytes:
+    """The DLL's bytes, every check passed (or ApplyError)."""
+    cache = sapifix_cache(env, src.version)
+    downloaded = False
+    if src.local_zip is not None:
+        try:
+            data = src.local_zip.read_bytes()
+        except OSError as e:
+            raise ApplyError(t("sapifix.err.read", p=env.tilde(src.local_zip), err=e))
+    elif src.pinned and cache.is_file() and sha256_file(cache) == src.zip_sha256:
+        data = cache.read_bytes()
+    else:
+        assert src.url is not None
+        out.line(t("sapifix.downloading", url=src.url))
+        try:
+            data = fetch(src.url)
+        except (OSError, ValueError, urllib.error.URLError) as e:
+            raise ApplyError(t("sapifix.err.download", url=src.url, err=e), t("sapifix.err.download.do"))
+        downloaded = True
+    zip_sha = hashlib.sha256(data).hexdigest()
+    if src.zip_sha256 is not None and zip_sha != src.zip_sha256:
+        raise ApplyError(t("sapifix.err.zip_hash", v=src.version, h=zip_sha))
+    dll = extract_sapifix_dll(data)
+    dll_sha = hashlib.sha256(dll).hexdigest()
+    if src.dll_sha256 is not None and dll_sha != src.dll_sha256:
+        raise ApplyError(t("sapifix.err.dll_hash", v=src.version, h=dll_sha))
+    if src.pinned:
+        out.line("  " + t("sapifix.verified", v=src.version))
+    elif src.zip_sha256 is not None:
+        out.line("  " + t("sapifix.zip_ok"))
+    ok, msg = verify_signature(dll, work_dir)
+    if ok is True:
+        out.line("  " + t("sapifix.sig_ok"))
+    elif ok is False:
+        out.line("  " + t("sapifix.sig_bad", msg=msg))
+        if not src.pinned:
+            raise ApplyError(t("sapifix.sig_bad_latest"))
+        out.line("  " + t("sapifix.sig_bad_pinned"))
+    else:
+        out.line("  " + t("sapifix.sig_none" if src.pinned else "sapifix.sig_none_latest"))
+    if downloaded and src.pinned:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(cache, data)
+        except OSError:
+            pass
+    return dll
+
+
+# --------------------------------------------------------------------------- apply
+
+
+@dataclass
+class Action:
+    kind: str  # voice | tts | dll | register
+    path: Path
+    token: Optional[str] = None
+    replace_sha: Optional[str] = None
+
+
+@dataclass
+class ApplyPlan:
+    actions: List[Action] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)  # things the user still has to do
+
+    def has(self, kind: str) -> bool:
+        return any(a.kind == kind for a in self.actions)
+
+
+@dataclass
+class Ctx:
+    env: Env
+    out: "Printer"
+    prompter: Prompter
+    target: Target
+    layout: PrefixLayout
+    proton: ProtonInfo
+    voices: Optional[Path]
+    runner: object
+
+    @property
+    def wp(self) -> Path:
+        assert self.layout.wineprefix is not None
+        return self.layout.wineprefix
+
+
+def print_target_header(env: Env, target: Target, out: "Printer") -> None:
+    out.line(t("target.header", path=env.tilde(target.prefix)))
+    title = str(target.entry.get("title", "")) if target.entry else ""
+    src = {
+        "entry": lambda: t("target.src.entry", title=title),
+        "scan": lambda: t("target.src.scan"),
+        "manual": lambda: t("target.src.manual"),
+        "manual_entry": lambda: t("target.src.manual_entry", title=title),
+    }[target.source]()
+    out.line("  " + src)
+    if target.source == "manual":
+        out.line("  " + t("target.not_faugus"))
+
+
+def choose_target(env: Env, args: argparse.Namespace, out: "Printer", prompter: Prompter
+                  ) -> Tuple[Optional[Target], List[FaugusInstall]]:
+    faugus = discover_faugus(env)
+    targets = select_targets(env, faugus, args.prefix)
+    if not targets:
+        out.step(check_faugus(env, faugus, args.prefix is not None))
+        out.step(Step(MISSING, t("targets.none"), [], t("targets.none.do")))
+        return None, faugus
+    if len(targets) == 1:
+        return targets[0], faugus
+    if not prompter.interactive:
+        out.line(t("apply.many_targets"))
+        for tg in targets:
+            out.line("  --prefix " + env.tilde(tg.prefix))
+        return None, faugus
+    options = [(str(i), env.tilde(tg.prefix)) for i, tg in enumerate(targets)]
+    return targets[int(prompter.choose(t("apply.pick_target"), options, "0"))], faugus
+
+
+def blocked_by_processes(env: Env, layout: PrefixLayout, out: "Printer") -> bool:
+    step = check_processes(env, layout)
+    if step.status == OK:
+        return False
+    out.line()
+    out.step(Step(WARN, t("apply.blocked"), step.details[:-1], t("apply.blocked.do")))
+    return True
+
+
+def plan_apply(ctx: Ctx, reg: Registry, voice: str, sapifix_ok_sha: Optional[str]) -> ApplyPlan:
+    plan = ApplyPlan()
+    env, wp = ctx.env, ctx.wp
+    # 1. default voice
+    if voice != "keep":
+        token = VOICE_CHOICES[voice]
+        if not proton_token_names(reg):
+            plan.notes.append(t("apply.note.tokens"))
+        elif not has_token(reg, token):
+            plan.notes.append(t("apply.note.token_missing", tok=token))
+        else:
+            current = default_voice_tokens(reg)
+            if current and any((tok or "").lower() != token.lower() for _, tok in current):
+                plan.actions.append(Action("voice", wp / "system.reg", token=token))
+    # 2. winePlatformTTS in every game folder
+    roots = find_wow_roots(env, ctx.layout, reg)
+    flavors = [f for r in roots for f in flavors_in(r)]
+    if not flavors:
+        plan.notes.append(t("apply.note.no_wow"))
+    for f in flavors:
+        state, _, cfg = read_platform_tts(f)
+        if state in ("off", "absent"):
+            plan.actions.append(Action("tts", cfg))
+        elif state == "nofile":
+            plan.notes.append(t("apply.note.nofile", f=env.tilde(f)))
+    # 3. the DLL, 4. its registration
+    dll = sapifix_dll_target(wp)
+    current_sha = sha256_or_none(dll)
+    if current_sha is None or (sapifix_ok_sha is not None and current_sha != sapifix_ok_sha):
+        plan.actions.append(Action("dll", dll, replace_sha=current_sha))
+    # Registered = both TreatAs keys point at sapifix.dll; a missing DLL is copied by the step above.
+    if not all(r.points_at_sapifix for r in sapifix_registration(reg, wp)):
+        plan.actions.append(Action("register", wp / "system.reg"))
+    return plan
+
+
+def print_plan(ctx: Ctx, plan: ApplyPlan, src: Optional[SapifixSource]) -> None:
+    out, env = ctx.out, ctx.env
+    out.line(t("apply.plan"))
+    for i, a in enumerate(plan.actions, 1):
+        if a.kind == "voice":
+            out.line("  %d. %s" % (i, t("apply.plan.voice", tok=a.token)))
+        elif a.kind == "tts":
+            out.line("  %d. %s" % (i, t("apply.plan.tts", p=env.tilde(a.path))))
+        elif a.kind == "dll":
+            out.line("  %d. %s" % (i, t("apply.plan.dll", v=src.version if src else SAPIFIX_VERSION,
+                                          p=env.tilde(a.path))))
+            if a.replace_sha:
+                out.line("   " + t("apply.plan.dll_replace", h=a.replace_sha))
+            if src is not None:
+                out.line("   " + t("apply.plan.dll_src", src=describe_sapifix_source(env, src)))
+        else:
+            out.line("  %d. %s" % (i, t("apply.plan.register", s=REGSVR32_TIMEOUT)))
+    out.line(t("apply.plan.backup", p=env.tilde(backups_root(env))))
+
+
+def registry_records(session: BackupSession, wp: Path) -> List[Dict[str, Optional[str]]]:
+    return [session.backup(wp / n) for n in REG_FILES if (wp / n).is_file()]
+
+
+def do_voice(ctx: Ctx, session: BackupSession, action: Action) -> None:
+    path = action.path
+    rec = session.backup(path)
+    reg = Registry.load(path)
+    tokens = {k: action.token for k, _ in default_voice_tokens(reg)}
+    new, before = set_default_voice_text(read_latin1(path), tokens)
+    atomic_write(path, new.encode("latin-1"))
+    after = default_voice_tokens(Registry.load(path))
+    session.add({"op": "set_default_voice", "token": action.token, "tokens_before": before, "files": [rec]})
+    if not after or any((tok or "").lower() != (action.token or "").lower() for _, tok in after):
+        raise ApplyError(t("apply.verify_failed", what="DefaultDefaultTokenId"))
+    ctx.out.line(t("apply.done.voice", tok=action.token))
+
+
+def do_tts(ctx: Ctx, session: BackupSession, action: Action) -> None:
+    path = action.path
+    rec = session.backup(path)
+    new, before = set_platform_tts_text(read_latin1(path))
+    atomic_write(path, new.encode("latin-1"))
+    session.add({"op": "set_platform_tts", "line_before": before, "files": [rec]})
+    if read_platform_tts(path.parent.parent)[0] != "on":
+        raise ApplyError(t("apply.verify_failed", what=str(path)))
+    ctx.out.line(t("apply.done.tts", p=ctx.env.tilde(path)))
+
+
+def do_dll(ctx: Ctx, session: BackupSession, action: Action, dll: bytes, version: str) -> None:
+    path = action.path
+    created = []
+    for d in (path.parent.parent, path.parent):
+        if not d.exists():
+            created.append(str(d))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rec = session.backup(path)
+    atomic_write(path, dll)
+    session.add({"op": "install_sapifix_dll", "version": version, "created_dirs": created, "files": [rec]})
+    if sha256_file(path) != hashlib.sha256(dll).hexdigest():
+        raise ApplyError(t("apply.verify_failed", what=str(path)))
+    ctx.out.line(t("apply.done.dll", p=ctx.env.tilde(path)))
+
+
+def run_regsvr32(ctx: Ctx, session: BackupSession, unregister: bool) -> Tuple[RunResult, bool, str]:
+    """regsvr32 [/u] /s sapifix.dll through proton run; (result, registered afterwards, log name)."""
+    log = "regsvr32%s.log" % ("-u" if unregister else "")
+    args = [REGSVR32_WIN] + (["/u"] if unregister else []) + ["/s", SAPIFIX_DLL_WIN]
+    recs = registry_records(session, ctx.wp)
+    res = ctx.runner.run(args, REGSVR32_TIMEOUT, session.dir / log)  # type: ignore[attr-defined]
+    registered = sapifix_registered(Registry.load(ctx.wp / "system.reg"), ctx.wp)
+    session.add({"op": "unregister_sapifix" if unregister else "register_sapifix", "exit_code": res.code,
+                 "timed_out": res.timed_out, "log": log, "files": recs})
+    if not res.server_stopped:
+        ctx.out.line("  " + t("apply.wineserver_left"))
+    return res, registered, log
+
+
+def do_register(ctx: Ctx, session: BackupSession) -> None:
+    ctx.out.line(t("apply.registering", s=REGSVR32_TIMEOUT))
+    res, registered, log = run_regsvr32(ctx, session, unregister=False)
+    if res.code == 0 and registered:
+        ctx.out.line(t("apply.done.register"))
+    elif res.timed_out and registered:
+        ctx.out.line(t("apply.register_timeout_ok", s=REGSVR32_TIMEOUT))
+    else:
+        raise ApplyError(t("apply.register_failed", code="timeout" if res.timed_out else res.code,
+                           keys="ok" if registered else t("none"), log=ctx.env.tilde(session.dir / log)))
+
+
+def do_voice_test(ctx: Ctx, session: BackupSession) -> None:
+    ctx.out.line(t("apply.voice_testing"))
+    recs = registry_records(session, ctx.wp)
+    vbs = ctx.wp / "drive_c" / VOICE_TEST_FILE
+    log = "voice-test.log"
+    try:
+        vbs.write_bytes(VOICE_TEST_VBS.encode("ascii"))
+        res = ctx.runner.run([CSCRIPT_WIN, "//NoLogo", "C:\\" + VOICE_TEST_FILE], VOICE_TEST_TIMEOUT,  # type: ignore
+                             session.dir / log)
+    finally:
+        try:
+            vbs.unlink()
+        except OSError:
+            pass
+    session.add({"op": "voice_test", "exit_code": res.code, "timed_out": res.timed_out, "log": log, "files": recs})
+    if ctx.prompter.confirm(t("apply.voice_heard_q"), default=True):
+        ctx.out.line(t("apply.voice_heard"))
+    else:
+        ctx.out.line(t("apply.voice_not_heard", log=ctx.env.tilde(session.dir / log)))
+
+
+def pick_voice(ctx: Ctx, args: argparse.Namespace, reg: Registry) -> Tuple[str, Optional[str]]:
+    """The --voice choice, or asked; (choice, note)."""
+    if args.voice:
+        return args.voice, None
+    current = default_voice_tokens(reg)
+    cur = ", ".join(sorted({tok or t("default.unset") for _, tok in current})) or t("default.unset")
+    if not ctx.prompter.interactive:
+        return "keep", t("apply.note.voice_noninteractive")
+    if not proton_token_names(reg):
+        return "keep", None
+    if current and all((tok or "").lower() == TOKEN_FEMALE.lower() for _, tok in current):
+        return "keep", None  # already the tested setup: nothing to ask
+    options = [("female", t("apply.voice.female")), ("male", t("apply.voice.male")),
+               ("keep", t("apply.voice.keep", cur=cur))]
+    return ctx.prompter.choose(t("apply.voice_question"), options, "female"), None
+
+
+def run_apply(env: Env, args: argparse.Namespace, out: "Printer", prompter: Prompter,
+              runner_factory=None, fetch=fetch_url) -> int:
+    out.line(t("apply.header", v=VERSION))
+    out.line()
+    target, faugus = choose_target(env, args, out, prompter)
+    if target is None:
+        return 1
+    out.line(t("apply.check_first"))
+    print_target_header(env, target, out)
+    worst = 0
+    for s in check_target(env, target, faugus, args, find_protons(env)):
+        out.step(s)
+        worst = max(worst, SEVERITY[s.status])
+    out.line()
+    layout = detect_layout(target.prefix)
+    if not layout.is_proton or worst >= 2:
+        out.line(t("apply.not_possible"))
+        return 2
+    if target.source == "manual":
+        out.line(t("apply.faugus_only"))
+        return 2
+    if blocked_by_processes(env, layout, out):
+        return 1
+    loc = locate_proton(env, target, layout, args.proton)
+    proton = inspect_proton(loc.path) if loc.path else None
+    if proton is None or not proton.tts_capable:
+        out.line(t("apply.not_possible"))
+        return 2 if worst >= 2 else 1
+    voices = locate_voices(target, faugus, args.voices)
+    ctx = Ctx(env, out, prompter, target, layout, proton, voices,
+              (runner_factory or ProtonRunner)(env, proton, layout, voices))
+    reg = Registry.load(ctx.wp / "system.reg")
+    voice, voice_note = pick_voice(ctx, args, reg)
+    try:
+        src = resolve_sapifix_source(env, args.sapifix_version, args.sapifix_zip, fetch)
+    except ApplyError as e:
+        out.step(Step(MISSING, str(e), [], e.action))
+        return 2
+    dll_bytes: Optional[bytes] = None
+    ok_sha = src.dll_sha256
+    if not src.pinned and sapifix_dll_target(ctx.wp).is_file():
+        # No pinned hash: fetch the build now to see whether the installed DLL is that one.
+        work = Path(tempfile.mkdtemp(prefix="wow-tts-fix-"))
+        try:
+            dll_bytes = obtain_sapifix(env, src, out, work, fetch)
+        except ApplyError as e:
+            out.step(Step(MISSING, str(e), [], e.action))
+            return 2
+        finally:
+            shutil.rmtree(str(work), ignore_errors=True)
+        ok_sha = hashlib.sha256(dll_bytes).hexdigest()
+    plan = plan_apply(ctx, reg, voice, ok_sha)
+    if voice_note:
+        plan.notes.insert(0, voice_note)
+    if not plan.actions:
+        out.line(t("apply.nothing"))
+        for n in plan.notes:
+            out.line("  " + n)
+        return 1 if any(n != voice_note for n in plan.notes) else 0
+    for n in src.notes if plan.has("dll") else []:
+        out.line(n)
+    print_plan(ctx, plan, src if plan.has("dll") else None)
+    for n in plan.notes:
+        out.line("  " + n)
+    if args.dry_run:
+        out.line()
+        out.line(t("apply.dry_run"))
+        return 0
+    if not args.yes:
+        if not prompter.interactive:
+            out.line(t("apply.need_yes"))
+            return 1
+        if not prompter.confirm(t("apply.confirm"), default=True):
+            out.line(t("apply.cancelled"))
+            return 1
+    out.line()
+    if plan.has("dll") and dll_bytes is None:
+        work = Path(tempfile.mkdtemp(prefix="wow-tts-fix-"))
+        try:
+            dll_bytes = obtain_sapifix(env, src, out, work, fetch)
+        except ApplyError as e:
+            out.step(Step(MISSING, str(e), [], e.action))
+            out.line(t("apply.cancelled"))
+            return 2
+        finally:
+            shutil.rmtree(str(work), ignore_errors=True)
+    if blocked_by_processes(env, layout, out):  # again, right before writing
+        return 1
+    session = BackupSession(env, "apply", {
+        "prefix": str(target.prefix), "compat_data": str(layout.compat_data), "wineprefix": str(ctx.wp),
+        "proton": str(proton.path), "voices": str(voices) if voices else None, "voice": voice,
+        "sapifix_version": src.version,
+    })
+    out.line(t("apply.backup_dir", p=env.tilde(session.dir)))
+    try:
+        for a in plan.actions:
+            if a.kind == "voice":
+                do_voice(ctx, session, a)
+            elif a.kind == "tts":
+                do_tts(ctx, session, a)
+            elif a.kind == "dll":
+                assert dll_bytes is not None
+                do_dll(ctx, session, a, dll_bytes, src.version)
+            else:
+                do_register(ctx, session)
+        test = args.voice_test
+        if test is None:
+            test = prompter.confirm(t("apply.voice_test_q"), default=False)
+        if test:
+            do_voice_test(ctx, session)
+    except (ApplyError, OSError) as e:
+        out.step(Step(MISSING, t("apply.failed", err=e), [], t("apply.failed.do")))
+        return 1
+    out.line(t("apply.undo_hint"))
+    out.line()
+    out.line(t("apply.after"))
+    worst = 0
+    for s in check_target(env, target, faugus, args, find_protons(env)):
+        out.step(s)
+        worst = max(worst, SEVERITY[s.status])
+    out.line()
+    out.line(t("apply.ingame"))
+    for n in plan.notes:
+        out.line(n)
+    return worst
+
+
+# --------------------------------------------------------------------------- undo
+
+
+def load_sessions(env: Env) -> List[Tuple[Path, dict]]:
+    root = backups_root(env)
+    out = []
+    try:
+        names = sorted(os.listdir(str(root)))
+    except OSError:
+        return out
+    for n in names:
+        m = root / n / "manifest.json"
+        if m.is_file():
+            try:
+                out.append((root / n, json.loads(read_text(m))))
+            except (OSError, ValueError):
+                continue
+    return out
+
+
+def final_hashes(manifest: dict) -> Dict[str, Optional[str]]:
+    """Each file's hash when the apply ended: its last step's sha256_after."""
+    final: Dict[str, Optional[str]] = {}
+    for step in manifest.get("steps", []):
+        for rec in step.get("files", []):
+            final[rec["path"]] = rec.get("sha256_after")
+    return final
+
+
+def first_backups(manifest: dict) -> Dict[str, dict]:
+    """Each file's earliest record: its backup is the state before the apply."""
+    first: Dict[str, dict] = {}
+    for step in manifest.get("steps", []):
+        for rec in step.get("files", []):
+            first.setdefault(rec["path"], rec)
+    return first
+
+
+def restore_record(session_dir: Path, rec: dict, undo: BackupSession) -> None:
+    path = Path(rec["path"])
+    if path.exists():
+        undo.backup(path)
+    if rec.get("backup"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, (session_dir / rec["backup"]).read_bytes())
+    elif path.exists():
+        path.unlink()
+
+
+def run_undo(env: Env, args: argparse.Namespace, out: "Printer", prompter: Prompter, runner_factory=None) -> int:
+    out.line(t("undo.header", v=VERSION))
+    out.line()
+    sessions = [(d, m) for d, m in load_sessions(env) if m.get("kind") == "apply"]
+    if args.session:
+        chosen = [(d, m) for d, m in sessions if d.name == args.session]
+        if not chosen:
+            out.line(t("undo.no_session", s=args.session))
+            return 1
+        sdir, manifest = chosen[0]
+        if manifest.get("undone"):
+            out.line(t("undo.already", when=manifest["undone"].get("at", "?")))
+            return 0
+    else:
+        open_sessions = [(d, m) for d, m in sessions if not m.get("undone") and m.get("steps")]
+        if not open_sessions:
+            out.line(t("undo.none", p=env.tilde(backups_root(env))))
+            return 0
+        sdir, manifest = open_sessions[-1]
+    out.line(t("undo.session", when=manifest.get("created", "?"), p=env.tilde(sdir)))
+    out.line(t("undo.prefix", p=env.tilde(manifest.get("prefix", "?"))))
+    layout = PrefixLayout(Path(manifest["prefix"]), "umu", Path(manifest["compat_data"]),
+                          Path(manifest["wineprefix"]))
+    if blocked_by_processes(env, layout, out):
+        return 1
+
+    final = final_hashes(manifest)
+    allowed: Dict[str, bool] = {}
+    for path, sha in final.items():
+        now = sha256_or_none(Path(path))
+        if now == sha:
+            allowed[path] = True
+            continue
+        if now is None and sha is not None:
+            out.line(t("undo.changed_missing", p=env.tilde(path)))
+        allowed[path] = prompter.confirm(t("undo.changed_q", p=env.tilde(path)), default=False)
+
+    steps = list(reversed(manifest.get("steps", [])))
+    plan: List[Tuple[str, dict]] = []  # (how, step)
+    sysreg = str(Path(manifest["wineprefix"]) / "system.reg")
+    for st in steps:
+        op = st["op"]
+        paths = [r["path"] for r in st.get("files", [])]
+        if op in ("register_sapifix", "voice_test"):
+            if allowed.get(sysreg, True):
+                plan.append(("restore", st))
+            elif op == "register_sapifix":
+                plan.append(("unregister", st))
+            # a kept registry after a voice test needs nothing: the test changed no setting
+        elif op == "install_sapifix_dll":
+            plan.append(("restore" if allowed.get(paths[0], True) else "keep", st))
+        elif op in ("set_platform_tts", "set_default_voice"):
+            plan.append(("restore" if allowed.get(paths[0], True) else "surgical", st))
+    # Restoring a registry file from a later step's backup and then the earlier one leaves the earliest: fine.
+    out.line(t("apply.plan"))
+    shown = set()
+    for how, st in plan:
+        for rec in st.get("files", []):
+            key = (how if how != "unregister" else "reg", rec["path"])
+            if key in shown or (how == "unregister" and rec["path"] != sysreg):
+                continue
+            shown.add(key)
+            p = env.tilde(rec["path"])
+            if how == "restore" and not allowed.get(rec["path"], True):
+                out.line("  - " + t("undo.plan.keep", p=p))
+            elif how == "restore":
+                first = first_backups(manifest)[rec["path"]]
+                out.line("  - " + (t("undo.plan.restore", p=p) if first.get("backup") else t("undo.plan.delete", p=p)))
+            elif how == "unregister":
+                out.line("  - " + t("undo.plan.unregister"))
+            elif how == "surgical":
+                msg = "undo.plan.voice" if st["op"] == "set_default_voice" else "undo.plan.line"
+                out.line("  - " + t(msg, p=p))
+            else:
+                out.line("  - " + t("undo.plan.keep", p=p))
+    if args.dry_run:
+        out.line()
+        out.line(t("apply.dry_run"))
+        return 0
+    if not args.yes:
+        if not prompter.interactive:
+            out.line(t("apply.need_yes"))
+            return 1
+        if not prompter.confirm(t("undo.confirm"), default=True):
+            out.line(t("apply.cancelled"))
+            return 1
+
+    undo = BackupSession(env, "undo", {"undoes": sdir.name, "prefix": manifest["prefix"],
+                                        "wineprefix": manifest["wineprefix"]})
+    problems = False
+    done_restore: set = set()
+    kept: set = set()
+    for how, st in plan:
+        try:
+            if how == "restore":
+                for rec in st.get("files", []):
+                    if not allowed.get(rec["path"], True):
+                        if rec["path"] not in kept:
+                            kept.add(rec["path"])
+                            out.line(t("undo.kept", p=env.tilde(rec["path"])))
+                        continue
+                    restore_record(sdir, rec, undo)
+                    done_restore.add(rec["path"])
+                if st["op"] == "install_sapifix_dll":
+                    for d in reversed(st.get("created_dirs", [])):
+                        try:
+                            os.rmdir(d)  # only if empty
+                        except OSError:
+                            pass
+            elif how == "surgical":
+                rec = st["files"][0]
+                path = Path(rec["path"])
+                undo.backup(path)
+                if st["op"] == "set_platform_tts":
+                    new, _ = set_platform_tts_text(read_latin1(path), restore=(True, st.get("line_before")))
+                else:
+                    new, _ = set_default_voice_text(read_latin1(path), dict(st.get("tokens_before", {})))
+                atomic_write(path, new.encode("latin-1"))
+                out.line(t("undo.reverted", p=env.tilde(path)))
+            elif how == "unregister":
+                problems |= not undo_unregister(env, out, prompter, manifest, layout, undo, runner_factory)
+            else:
+                for rec in st.get("files", []):
+                    out.line(t("undo.kept", p=env.tilde(rec["path"])))
+                problems = True
+        except (ApplyError, OSError) as e:
+            out.step(Step(MISSING, t("apply.failed", err=e), []))
+            problems = True
+    for p in sorted(done_restore):
+        rec = first_backups(manifest)[p]
+        out.line((t("undo.restored", p=env.tilde(p)) if rec.get("backup") else t("undo.deleted", p=env.tilde(p))))
+    manifest["undone"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": undo.dir.name, "complete": not problems}
+    atomic_write(sdir / "manifest.json", (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    out.line()
+    out.line(t("undo.partial") if problems else t("undo.done", p=env.tilde(undo.dir)))
+    return 1 if problems else 0
+
+
+def undo_unregister(env: Env, out: "Printer", prompter: Prompter, manifest: dict, layout: PrefixLayout,
+                    undo: BackupSession, runner_factory) -> bool:
+    proton = inspect_proton(Path(manifest["proton"]))
+    if proton is None:
+        out.line(t("undo.no_proton", p=env.tilde(manifest["proton"])))
+        return False
+    wp = Path(manifest["wineprefix"])
+    if not sapifix_any_registration(Registry.load(wp / "system.reg"), wp):
+        out.line(t("undo.plan.nothing_registered"))
+        return True
+    if not sapifix_dll_target(wp).is_file():
+        out.line(t("undo.dll_needed"))
+        return False
+    voices = Path(manifest["voices"]) if manifest.get("voices") else None
+    runner = (runner_factory or ProtonRunner)(env, proton, layout, voices)
+    ctx = Ctx(env, out, prompter, Target(layout.given, "manual"), layout, proton, voices, runner)
+    out.line(t("undo.unregistering", s=REGSVR32_TIMEOUT))
+    res, registered, log = run_regsvr32(ctx, undo, unregister=True)
+    if registered or (res.code != 0 and not res.timed_out):
+        out.line(t("undo.unreg_failed", code=res.code, log=env.tilde(undo.dir / log)))
+        return False
+    out.line(t("undo.unregistered"))
+    return True
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -1485,11 +2819,28 @@ def build_parser() -> argparse.ArgumentParser:
     common = _common_options(True)
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     sub = parser.add_subparsers(dest="command")
+    parser.set_defaults(voice=None, sapifix_version=SAPIFIX_VERSION, sapifix_zip=None, yes=False,
+                        voice_test=None, session=None)
     for name, text in (("check", "read-only: show what is set up and what is missing"),
                        ("apply", "set up what is missing (with backups)"),
                        ("undo", "undo the last apply"),
                        ("report", "read-only: a diagnostic report to paste into a bug report")):
-        sub.add_parser(name, help=text, parents=[common])
+        sp = sub.add_parser(name, help=text, parents=[common])
+        if name == "apply":
+            sp.add_argument("--voice", choices=("female", "male", "keep"),
+                            help="default SAPI voice: female (libritts-r 14), male (libritts-r 3) or keep")
+            sp.add_argument("--sapifix-version", metavar="VERSION",
+                            help="%s (tested, default) or latest (not tested)" % SAPIFIX_VERSION)
+            sp.add_argument("--sapifix-zip", type=Path, metavar="FILE",
+                            help="use this downloaded QuestToSpeechVoices-Linux.zip (offline)")
+            sp.add_argument("--voice-test", dest="voice_test", action="store_const", const=True,
+                            help="play the voice test at the end without asking")
+            sp.add_argument("--no-voice-test", dest="voice_test", action="store_const", const=False,
+                            help="no voice test")
+        if name == "undo":
+            sp.add_argument("--session", metavar="NAME", help="the backup to undo (default: the last apply)")
+        if name in ("apply", "undo"):
+            sp.add_argument("-y", "--yes", action="store_true", help="do not ask before changing files")
     return parser
 
 
@@ -1498,7 +2849,9 @@ def main(argv: Optional[Sequence[str]] = None, env: Optional[Env] = None) -> int
     env = env or Env.from_os()
     LANG = detect_lang(env.environ)
     args = build_parser().parse_args(argv)
-    for opt in ("prefix", "proton", "voices"):
+    if not getattr(args, "sapifix_version", None):
+        args.sapifix_version = SAPIFIX_VERSION
+    for opt in ("prefix", "proton", "voices", "sapifix_zip"):
         value = getattr(args, opt)
         if value is not None:
             setattr(args, opt, Path(expand(env, str(value))))
@@ -1507,11 +2860,19 @@ def main(argv: Optional[Sequence[str]] = None, env: Optional[Env] = None) -> int
     if args.dry_run and command not in ("apply", "undo"):
         print(t("dry_run_only_apply"), file=sys.stderr)
         return 2
-    if command != "check":
+    if command not in ("check", "apply", "undo"):
         print(t("not_implemented", cmd=command or "wizard"), file=sys.stderr)
         return EXIT_INTERNAL
+    prompter = Prompter(interactive=sys.stdin.isatty(), assume_yes=args.yes, out=out.stream)
     try:
+        if command == "apply":
+            return run_apply(env, args, out, prompter)
+        if command == "undo":
+            return run_undo(env, args, out, prompter)
         return run_check(env, args, out)
+    except KeyboardInterrupt:
+        print(t("apply.cancelled"), file=sys.stderr)
+        return 130
     except Exception as e:  # noqa: BLE001 - a beginner should see a clear line, not a traceback
         if env.environ.get("WOW_TTS_FIX_DEBUG"):
             raise

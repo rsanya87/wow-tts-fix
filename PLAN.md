@@ -10,12 +10,14 @@ Proton Voice Files + alapértelmezett SAPI-hang + `winePlatformTTS 1` + SapiFix.
 |---|---|---|
 | (nincs) | Interaktív varázsló: felderít → összefoglal → rákérdez → `apply` → ellenőriz | igen, jóváhagyás után |
 | `check` | Lépésenként OK / HIÁNYZIK / NEM LEHETSÉGES (+ FIGYELEM), minden hiánynál teendővel | **nem** |
-| `apply` | Elvégzi a hiányzó lépéseket, mentés és manifest után | igen |
+| `apply` | Elvégzi a hiányzó lépéseket, mentés és manifest után (egyelőre csak Faugus) | igen |
 | `undo` | Az utolsó (vagy megadott) `apply` visszaállítása a manifest alapján | igen |
 | `report` | Másolható diagnosztikai jelentés hibabejelentéshez (útvonalak, verziók, állapotok; a felhasználónév kitakarva) | **nem** |
 
 Kézi felülírások minden parancshoz: `--prefix DIR`, `--proton DIR`, `--voices DIR`;
-`apply`/`undo`-hoz `--dry-run` (csak kiírja, mit tenne). Nyelv: magyar, ha a `LANG`
+`apply`/`undo`-hoz `--dry-run` (csak kiírja, mit tenne) és `--yes`; `apply`-hoz
+`--voice female|male|keep`, `--sapifix-version 1.4.0|latest`, `--sapifix-zip FÁJL`,
+`--voice-test`/`--no-voice-test`; `undo`-hoz `--session NÉV`. Nyelv: magyar, ha a `LANG`
 `hu_*`, egyébként angol.
 
 ## Felderítés (a check alapja, minden más mód is ezt használja)
@@ -121,23 +123,69 @@ kihagyható, ha a férfi hang kell).
 
 Kilépési kód: 0 = minden OK, 1 = van HIÁNYZIK, 2 = van NEM LEHETSÉGES, 3 = belső hiba.
 
-## apply (következő kör)
-- Előfeltétel: semmi nem fut a prefixben; minden módosítás előtt mentés a
-  `~/.local/state/wow-tts-fix/backups/<időbélyeg>/` alá, `manifest.json`-nal
-  (eredeti útvonal, SHA256 előtte/utána, művelet).
-- `system.reg`: csak a két `DefaultDefaultTokenId` sor cseréje (a PDF `sed`-jének megfelelően).
-- `Config.wtf`: a sor beállítása vagy hozzáadása, az eredeti sorvégekkel.
-- SapiFix: letöltés a rögzített v1.4.0 URL-ről, zip- és DLL-SHA256 ellenőrzés,
-  kicsomagolás csak a `sapifix.dll`-re (az `install.sh` soha nem fut), másolás, majd
-  `regsvr32 /s` a `proton run` úton `timeout`-tal, a saját folyamatcsoportunkban; a végén
-  csak a saját indítású folyamatokat állítjuk le. Siker = 0-s kód és a `TreatAs` kulcsok
-  megjelenése a `system.reg`-ben (a wineserver leállása után).
-- `--dry-run`: mindent kiír, semmit nem ír.
+## apply (kész, 0.2.0; egyelőre csak Faugus-prefixen)
+Sorrend: célprefix kiválasztása → teljes check kiírása → kizáró feltételek → terv →
+(`--dry-run`: itt vége) → jóváhagyás (`--yes` nélkül, terminálban) → SapiFix beszerzése és
+ellenőrzése → futó programok újraellenőrzése → lépések mentéssel → opcionális hangteszt →
+check újra.
 
-## undo (következő kör)
-A manifest fordított sorrendű visszajátszása; a SapiFix-regisztrációt `regsvr32 /u`-val
-bontjuk, majd a mentett `system.reg`-et csak akkor állítjuk vissza, ha a jelenlegi hash
-még az apply utáni (különben rákérdezünk / figyelmeztetünk).
+- **Kizárók:** sima Wine / nem Proton / protontts nélküli Proton (2-es kód); nem
+  Faugus-prefix (2); futó wineserver, Battle.net, Agent vagy WoW a prefixben, vagy
+  bizonytalan hovatartozású WoW-folyamat (1, semmi nem változik).
+- **Mentés:** `$XDG_STATE_HOME/wow-tts-fix/backups/<ÉÉÉÉHHNN-ÓÓPPMM>/` (alap
+  `~/.local/state/...`, 0700), `files/NN-<név>` másolatok és `manifest.json`, ami minden
+  lépés után kiíródik (összeomlás után is visszavonható). Lépésenként: `op`, és fájlonként
+  `path`, `backup`, `sha256_before`, `sha256_after`; plusz a visszavonáshoz kellő adatok
+  (`tokens_before`, `line_before`, `created_dirs`, `exit_code`, `log`).
+- **Alapértelmezett hang** (`--voice female|male|keep`; terminálban rákérdez, alap: női;
+  ha már a női az alapértelmezett, nem kérdez; terminál és `--voice` nélkül: marad):
+  csak a `Speech\Voices` és `Speech_OneCore\Voices` `DefaultDefaultTokenId` sora változik,
+  a PDF `sed`-jéhez hasonlóan csak az érték végén lévő token; bájtpontos írás
+  (latin-1 oda-vissza), atomikus csere, utána újraolvasás. Csak akkor, ha a token létezik.
+- **winePlatformTTS:** minden megtalált játékmappában; az első sor átírva, a további
+  duplikátumok törölve, vagy a sor a végére kerül, a fájl saját sorvégével. Ha nincs
+  `Config.wtf`, nem hozzuk létre: a játék egyszeri indítását kérjük (1-es kód).
+- **SapiFix:** alapból a rögzített v1.4.0 (URL, zip- és DLL-SHA256), gyorsítótár:
+  `$XDG_CACHE_HOME/wow-tts-fix/` (csak ellenőrzött, rögzített zip). `--sapifix-zip FÁJL`:
+  offline, ugyanazokkal az ellenőrzésekkel. `--sapifix-version latest`: a GitHub API-ból,
+  „nem tesztelt” figyelmeztetéssel, a zipet az API `digest` mezőjével ellenőrizzük; ha a
+  legújabb a v1.4.0, a rögzített hashek érvényesek. A zipből csak a `sapifix.dll` kerül
+  olvasásra. `osslsigncode verify`, ha telepítve van: rögzített verziónál a hibája csak
+  figyelmeztetés (a hash a döntő), `latest`-nél leállít. Más hashű meglévő DLL-t mentés
+  után lecserélünk.
+- **Regisztráció:** `proton run C:\windows\system32\regsvr32.exe /s "C:\Program Files\SapiFix\sapifix.dll"`
+  a PDF változóival (`STEAM_COMPAT_DATA_PATH`, `STEAM_COMPAT_CLIENT_INSTALL_PATH`,
+  `PROTON_VOICE_FILES`; az örökölt `WINEPREFIX` törölve), 60 mp-es timeouttal, saját
+  munkamenetben/folyamatcsoportban, a kimenet a mentésmappa naplójába megy. Utána
+  `wineserver -k` csak erre a prefixre (`WINEPREFIX`): a Wine forrása szerint (server/
+  signal.c, process.c, request.c) ez SIGINT-et küld, a szerver leállítja a klienseit,
+  kiírja a registryt (`flush_registry`) és kilép; majd megvárjuk, hogy eltűnjön, és csak
+  ezután állítjuk le a saját folyamatcsoportunk maradékát. Előtte a három `.reg` fájlról
+  mentés készül. Siker = 0-s kód és a `TreatAs` kulcsok a `system.reg`-ben. Eltérés: ha
+  a `proton run` időtúllépéssel ért véget, de a kulcsok megvannak, sikernek vesszük
+  figyelmeztetéssel (a PDF szerint a terminál a sikeres regisztráció után beragadhat).
+- **Hangteszt** (`--voice-test` / `--no-voice-test`, egyébként rákérdez): a PDF VBS-e
+  `C:\wow-tts-fix-voice-test.vbs` néven, `cscript //NoLogo` a `proton run` úton, 30 mp,
+  utána a fájl törölve; a `.reg` fájlokról előtte mentés.
+- **Idempotens:** ha nincs teendő, „Minden be van már állítva” és nem készül mentés.
+
+## undo (kész, 0.2.0)
+Az utolsó (vagy `--session NÉV`) vissza nem vont apply manifestje, fordított sorrendben.
+Előbb minden érintett fájl jelenlegi hashét összevetjük az apply végén rögzítettel; ami
+megváltozott, arra rákérdezünk („visszaállítsam mégis?”, alap: nem). Minden írás előtt a
+jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
+- Változatlan fájl: visszaállítás a mentésből (a legkorábbi mentés marad a végén, vagyis
+  az apply előtti állapot; az apply által létrehozott fájl törlődik, az általa létrehozott
+  üres mappa is).
+- Megváltozott, és a felhasználó nem kéri a visszaállítást: csak a saját módosításunkat
+  bontjuk vissza: a `winePlatformTTS` sort az eredetire (vagy törli), a
+  `DefaultDefaultTokenId` sorokat az eredeti tokenre, a SapiFixet `regsvr32 /u`-val (a
+  proton run úton, mint az apply).
+- Eltérés a kérésben leírt sorrendtől: ha a `system.reg` változatlan, a `regsvr32 /u`
+  felesleges, mert a mentés visszaállítása pontosan az apply előtti registryt adja
+  vissza; ezért ilyenkor nem futtatunk Protont. A `regsvr32 /u` akkor fut, ha a
+  felhasználó megtartja a megváltozott registryt.
+- A végén a manifest `undone` mezőt kap; a második undo azt mondja, nincs mit visszavonni.
 
 ## Launcher-támogatás fázisokban
 1. **Faugus** (natív – tesztelt 2.6.5; Flatpak – nem tesztelt).
@@ -161,15 +209,18 @@ még az apply utáni (különben rákérdezünk / figyelmeztetünk).
 ## Állapot
 - [x] Projekt alapfájlok, kézi útmutatók a `docs/` alatt
 - [x] PLAN.md
-- [x] `check` mód (41 pytest-teszt, fixture-prefixeken; Python 3.14-en futtatva, a 3.8-as
-  kompatibilitás csak nyelvtani elemzéssel és API-kereséssel ellenőrizve)
+- [x] `check` mód
   - Elfogadási futás valódi prefixen a tesztelt környezetben (2026-12-18, Faugus 2.6.5,
     Proton-CachyOS cachyos-11.0-20261204-slr): a kézzel beállított lépéseket OK-nak, a
     hiányzót HIÁNYZIK-nak, a futó Battle.netet FIGYELEM-nek jelezte; a futás előtti és utáni
     fájl-pillanatkép egyezett.
+- [x] `apply` + mentés/manifest, `undo` (0.2.0): 84 pytest-teszt fixture-prefixeken, a
+  `proton run` mockolva, a `ProtonRunner` egy hamis `proton` szkripttel valódi
+  folyamatként tesztelve. Python 3.14-en futtatva; a 3.8-as kompatibilitás csak
+  nyelvtani elemzéssel és API-kereséssel ellenőrizve.
+  - [ ] Éles teszt valódi prefixen (a karbantartó végzi): A) gyors (`_retail_`
+    winePlatformTTS, apply/undo), B) teljes, tiszta állapotból.
 - [ ] `report` mód
-- [ ] `apply` + mentés/manifest
-- [ ] `undo`
-- [ ] interaktív varázsló
+- [ ] interaktív varázsló (paraméter nélkül)
 - [ ] README (magyar + angol)
-- [ ] 2. fázis: Steam / Lutris / Heroic
+- [ ] 2. fázis: Steam / Lutris / Heroic (apply is)

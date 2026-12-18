@@ -353,8 +353,8 @@ def test_options_before_subcommand_are_kept():
     assert args.prefix == Path("/y")
 
 
-def test_main_non_check_commands_are_not_implemented(world, capsys):
-    assert wtf.main(["apply"], env=world.env) == wtf.EXIT_INTERNAL
+def test_main_report_is_not_implemented_and_dry_run_needs_apply(world, capsys):
+    assert wtf.main(["report"], env=world.env) == wtf.EXIT_INTERNAL
     assert wtf.main(["check", "--dry-run"], env=world.env) == 2
 
 

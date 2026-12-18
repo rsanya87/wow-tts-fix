@@ -35,6 +35,30 @@ def reg_key(name, values, stamp="1797533918"):
     return "\n".join(lines) + "\n\n"
 
 
+SAPIFIX_VOICE = "{FE430F78-ED03-4645-8FF9-11E560BC9D08}"
+SAPIFIX_STREAM = "{F8BB12F6-862E-4F04-AB0C-CBF79AE522E2}"
+
+
+def sapifix_reg_block():
+    """The keys `regsvr32 sapifix.dll` (v1.4.0) writes."""
+    parts = [reg_key(r"Software\Classes\CLSID\%s\TreatAs" % wtf.CLSID_SPVOICE, {"@": SAPIFIX_VOICE}),
+             reg_key(r"Software\Classes\CLSID\%s\TreatAs" % wtf.CLSID_SPSTREAM, {"@": SAPIFIX_STREAM})]
+    for c in (SAPIFIX_VOICE, SAPIFIX_STREAM):
+        parts.append(reg_key(r"Software\Classes\CLSID\%s" % c, {"@": "SapiFix"}))
+        parts.append(reg_key(r"Software\Classes\CLSID\%s\InprocServer32" % c,
+                             {"@": r"C:\Program Files\SapiFix\sapifix.dll", "ThreadingModel": "Both"}))
+    return "".join(parts)
+
+
+def remove_sapifix_keys(text):
+    """What `regsvr32 /u sapifix.dll` takes away: the SapiFix keys, blank-line separated like Wine writes them."""
+    blocks = text.split("\n\n")
+    keep = [b for b in blocks if not (b.startswith("[") and (
+        "\\\\TreatAs]" in b.split("\n", 1)[0] or SAPIFIX_VOICE in b.split("\n", 1)[0]
+        or SAPIFIX_STREAM in b.split("\n", 1)[0]))]
+    return "\n\n".join(keep)
+
+
 def system_reg(tokens=True, default="ProtonTTS_libritts-r_14", sapifix=True, wow_install=None):
     parts = ["WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n\n"]
     # A hex value with continuation lines, as Wine writes them: the parser must skip it.
@@ -56,13 +80,7 @@ def system_reg(tokens=True, default="ProtonTTS_libritts-r_14", sapifix=True, wow
     parts.append(reg_key(r"Software\Classes\CLSID\%s" % wtf.CLSID_SPVOICE, {"@": "SpVoice"}))
     parts.append(reg_key(r"Software\Classes\CLSID\%s" % wtf.CLSID_SPSTREAM, {"@": "SpStream"}))
     if sapifix:
-        voice, stream = "{FE430F78-ED03-4645-8FF9-11E560BC9D08}", "{F8BB12F6-862E-4F04-AB0C-CBF79AE522E2}"
-        parts.append(reg_key(r"Software\Classes\CLSID\%s\TreatAs" % wtf.CLSID_SPVOICE, {"@": voice}))
-        parts.append(reg_key(r"Software\Classes\CLSID\%s\TreatAs" % wtf.CLSID_SPSTREAM, {"@": stream}))
-        for c in (voice, stream):
-            parts.append(reg_key(r"Software\Classes\CLSID\%s" % c, {"@": "SapiFix"}))
-            parts.append(reg_key(r"Software\Classes\CLSID\%s\InprocServer32" % c,
-                                 {"@": r"C:\Program Files\SapiFix\sapifix.dll", "ThreadingModel": "Both"}))
+        parts.append(sapifix_reg_block())
     if wow_install:
         parts.append(reg_key(r"Software\Wow6432Node\Blizzard Entertainment\World of Warcraft",
                              {"InstallPath": wow_install}))

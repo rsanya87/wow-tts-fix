@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Downloaded SapiFix archives and binaries must never be committed
+*.zip
+*.dll

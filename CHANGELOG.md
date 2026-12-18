@@ -15,6 +15,7 @@ The first release. It supports Faugus Launcher only; Steam, Lutris and Heroic ar
   folder is shown as `~`, and the user name, host name and process IDs are left out.
 - `README.md` (English) and `README.hu.md` (Hungarian).
 - A bug report issue form that asks for the `report` output.
+- The MIT license (`LICENSE`, and a license header in `wow-tts-fix.py`, which is released on its own).
 - `--lang hu|en`, before or after the command; it overrides the environment.
 - `ci/run-containers.sh`: the tests and a check on a fixture prefix in Podman containers (python:3.8,
   Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed, Arch), with no network while they run.

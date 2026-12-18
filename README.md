@@ -179,3 +179,8 @@ prefixes.
   Proton Voice Files.
 - [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos) and Proton's Proton Voice (protontts).
 - The [Piper](https://huggingface.co/rhasspy/piper-voices) voices (`en_US-libritts_r-medium`).
+
+## License
+
+[MIT](LICENSE). SapiFix is not part of wow-tts-fix: it is downloaded from its own project, under that
+project's license (GPL-3.0).

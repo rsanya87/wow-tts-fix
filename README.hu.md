@@ -180,3 +180,8 @@ Faugus-prefixet módosít.
   Files-t biztosítja.
 - [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos) és a Proton Voice (protontts).
 - A [Piper](https://huggingface.co/rhasspy/piper-voices) hangjai (`en_US-libritts_r-medium`).
+
+## Licenc
+
+[MIT](LICENSE). A SapiFix nem része a wow-tts-fixnek: a saját projektjéből töltődik le, annak
+licencével (GPL-3.0).

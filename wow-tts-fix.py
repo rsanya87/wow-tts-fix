@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 rsanya87. https://github.com/rsanya87/wow-tts-fix (see LICENSE there).
 """wow-tts-fix: good-quality World of Warcraft text-to-speech on Linux.
 
 Automates docs/wow-tts-proton-setup-hu.pdf: Proton Voice Files, the default SAPI

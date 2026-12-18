@@ -287,6 +287,7 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
 - [x] A karbantartó valódi gépi próbája után (varázsló, report): a varázsló nem blokkol, ha
   nincs teendő; Valve Proton Experimental/Hotfix megnevezése; egyes/többes számú angol
   üzenetek (0.3.0); 124 pytest-teszt
-- [ ] LICENSE (a karbantartó dönt)
+- [x] LICENSE: MIT (a karbantartó döntése); a `wow-tts-fix.py` fejlécében is, mert a
+  kiadásban egyedül terjed
 - [ ] A repó nyilvánossá tétele és a v0.3.0 piszkozat kiadás (külön engedéllyel)
 - [ ] 0.4: Steam / Lutris / Heroic (apply is)

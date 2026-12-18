@@ -165,8 +165,8 @@ prefixes.
 ## Tested environment
 
 - Tested by hand on CachyOS with Faugus Launcher 2.6.5, Proton-CachyOS and SapiFix v1.4.0 (December 2026):
-  starting from a clean prefix, after `apply` the Proton Voice speaks in WoW (`_retail_`). This is the
-  only tested setup.
+  in an existing Faugus prefix, the earlier manual setup was undone first, then `apply` ran; after it,
+  the Proton Voice speaks in WoW in both `_retail_` and `_forever_`. This is the only tested setup.
 - The automated tests run on Python 3.8, Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed and Arch.
   They use test prefixes only, never a real game.
 

@@ -166,7 +166,8 @@ Faugus-prefixet módosít.
 ## Tesztelt környezet
 
 - Kézzel tesztelve CachyOS-en, Faugus Launcher 2.6.5-tel, Proton-CachyOS-szel és SapiFix v1.4.0-val (2026
-  december): tiszta prefixből indulva az `apply` után a WoW-ban (`_retail_`) a Proton Voice szól. Ez az
+  december): egy meglévő Faugus-prefixben előbb visszavontuk a korábbi kézi beállítást, majd lefutott
+  az `apply`; utána a WoW-ban a `_retail_`-ban és a `_forever_`-ben is a Proton Voice szól. Ez az
   egyetlen kipróbált összeállítás.
 - Az automatikus tesztek Python 3.8-on, Ubuntu 22.04-en, Debian 12-n, Fedorán, openSUSE Tumbleweeden és
   Archon futnak, kizárólag tesztprefixeken, valódi játék nélkül.

@@ -275,8 +275,9 @@ jelenlegi állapot is mentésre kerül egy `<…>-undo` mappába.
   folyamatként tesztelve. Python 3.14-en futtatva; a 3.8-as kompatibilitás csak
   nyelvtani elemzéssel és API-kereséssel ellenőrizve.
   - [x] Éles teszt valódi prefixen a tesztelt környezetben (2026-12-18, Faugus 2.6.5,
-    Proton-CachyOS): tiszta állapotból (férfi alapértelmezett hang, SapiFix és
-    `winePlatformTTS` nélkül) indított `apply` után a játékban (`_retail_`) a Proton Voice
+    Proton-CachyOS): egy meglévő Faugus-prefixben a korábbi kézi beállítás visszaállítása
+    után (férfi alapértelmezett hang, SapiFix és a `_forever_` `winePlatformTTS` sora
+    nélkül) futott az `apply`; utána a `_retail_`-ban és a `_forever_`-ben is a Proton Voice
     szól.
 - [x] Nyelvválasztás a POSIX-sorrend szerint, `--lang hu|en` (0.3.0)
 - [x] Konténeres tesztek (python:3.8, Ubuntu 22.04, Debian 12, Fedora, openSUSE Tumbleweed,
